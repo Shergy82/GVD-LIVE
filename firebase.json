@@ -54,7 +54,7 @@
         "source": "/files/**",
         "function": {
           "functionId": "siteFile",
-          "region": "us-central1"
+          "region": "europe-west2"
         }
       },
       {

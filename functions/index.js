@@ -15,7 +15,7 @@ const VAPID_PRIVATE_KEY_SECRET = defineSecret('VAPID_PRIVATE_KEY');
 const VAPID_SUBJECT = 'mailto:admin@gvdcontracts.com';
 
 
-exports.onNotificationCreated = onDocumentCreated({ document: 'notifications/{notifId}', secrets: [VAPID_PRIVATE_KEY_SECRET] }, async (event) => {
+exports.onNotificationCreated = onDocumentCreated({ document: 'notifications/{notifId}', region: 'europe-west2', secrets: [VAPID_PRIVATE_KEY_SECRET] }, async (event) => {
   webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY_SECRET.value());
   const snapshot = event.data;
   if (!snapshot) return;
@@ -85,7 +85,7 @@ function fmtWindow(t) {
 }
 
 // 7am (UK time) diary reminders: one notification per assignee, which onNotificationCreated then pushes.
-exports.sendDiaryReminders = onSchedule({ schedule: '0 7 * * *', timeZone: 'Europe/London' }, async () => {
+exports.sendDiaryReminders = onSchedule({ schedule: '0 7 * * *', timeZone: 'Europe/London', region: 'europe-west2' }, async () => {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date());
   const snap = await db.collection('diary').where('date', '==', today).get();
   const writes = [];
@@ -106,7 +106,7 @@ exports.sendDiaryReminders = onSchedule({ schedule: '0 7 * * *', timeZone: 'Euro
 });
 
 // Serves site documents from our own domain (/files/<pdfDocId>) so phones treat them as normal downloads.
-exports.siteFile = onRequest({ memory: '512MiB', timeoutSeconds: 120 }, async (req, res) => {
+exports.siteFile = onRequest({ region: ['europe-west2', 'us-central1'], memory: '512MiB', timeoutSeconds: 120 }, async (req, res) => {
   // the old gvd-live.web.app address sends requests here (see functions-shell); the app reads the file across origins
   res.set('Access-Control-Allow-Origin', 'https://gvd-live.web.app');
   res.set('Vary', 'Origin');
