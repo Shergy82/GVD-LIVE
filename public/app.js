@@ -4466,13 +4466,21 @@ async function deleteFeedback(id) {
 // -------------------------------------------------------------------
 let chatMessages = [];
 let chatUnsub = null;
-let chatFirstSnapshot = true;
 let chatMentionMatches = [];
 let chatMentionIndex = 0;
 let chatPinOpen = false;
 let chatReplyTo = null;
 
 const chatSeenKey = () => `gvd_chat_seen_${currentUser ? currentUser.id : ''}`;
+const chatAckKey = () => `gvd_chat_ack_${currentUser ? currentUser.id : ''}`;   // tags whose pop-up has been answered (Dismiss or Open)
+// "read up to here" only ever moves forward: an older or partly loaded list must never make old messages count as new again
+const chatRaise = (key, when) => { if (when && when > (localStorage.getItem(key) || '')) localStorage.setItem(key, when); };
+/** The newest tag of me that has been neither read in the chat nor answered on its pop-up */
+function chatTagToShow() {
+  const seen = localStorage.getItem(chatSeenKey()) || '', ack = localStorage.getItem(chatAckKey()) || '';
+  const after = seen > ack ? seen : ack;
+  return chatMessages.filter(m => chatMentionsMe(m) && (m.created_at || '') > after).pop() || null;
+}
 const chatActiveUsers = () => allUsers.filter(u => u.status === 'Active');
 const chatFirstName = u => String(u.full_name || '').trim().split(/\s+/)[0] || '';
 const chatEscRe = t => String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -4513,7 +4521,6 @@ function chatFormatText(text) {
 
 function startChatSync() {
   if (chatUnsub || !db || !currentUser) return;
-  chatFirstSnapshot = true;
   chatUnsub = listenWithRetry('group_chat', onErr => db.collection('group_chat').orderBy('created_at').limitToLast(300).onSnapshot(snapshot => {
     chatMessages = snapshot.docs.map(d => ({ ...d.data(), id: d.id }));
     // first ever visit: start from now, so old history is not counted as unread
@@ -4524,15 +4531,12 @@ function startChatSync() {
     const v = document.getElementById('view-chat');
     const viewing = !!v && v.style.display !== 'none' && !document.hidden;
 
-    // pop-up when someone tags you (new tags as they arrive; on opening the app, the latest one you have not seen)
+    // Pop-up when someone tags you. One rule whether the list has just loaded, reloaded after a dropped connection, or gained a message:
+    // only a tag you have neither read nor dismissed. (It used to treat a reloaded list as all new, and bring old tags back.)
     if (!viewing) {
-      const seen = localStorage.getItem(chatSeenKey()) || '';
-      let fresh;
-      if (chatFirstSnapshot) fresh = chatMessages.filter(m => chatMentionsMe(m) && (m.created_at || '') > seen).pop();
-      else fresh = snapshot.docChanges().filter(c => c.type === 'added').map(c => ({ ...c.doc.data(), id: c.doc.id })).filter(chatMentionsMe).pop();
-      if (fresh) showChatMentionBanner(fresh);
+      const tag = chatTagToShow();
+      if (tag) showChatMentionBanner(tag);
     }
-    chatFirstSnapshot = false;
 
     if (v && v.style.display !== 'none') renderChatView(false); else updateChatBadge();
   }, onErr));
@@ -4566,12 +4570,15 @@ function showChatMentionBanner(m) {
     b.className = 'chat-mention-banner';
     document.body.appendChild(b);
   }
+  else if (b.dataset.msg === String(m.id)) return;   // already on screen: leave it be (no second buzz)
+  b.dataset.msg = String(m.id);
   b.innerHTML = `
     <div class="cm-title">💬 ${diaryEsc(m.sender_name)} ${m.mention_all ? 'tagged everyone' : 'tagged you'} in Team Chat</div>
     <div class="cm-text">${diaryEsc(m.text)}</div>
     <div class="cm-actions"><button type="button" class="cm-open">Open chat</button><button type="button" class="cm-close">Dismiss</button></div>`;
-  b.querySelector('.cm-open').onclick = () => { b.remove(); showView('view-chat'); };
-  b.querySelector('.cm-close').onclick = () => b.remove();
+  const answered = () => { chatRaise(chatAckKey(), m.created_at); b.remove(); };
+  b.querySelector('.cm-open').onclick = () => { answered(); showView('view-chat'); };
+  b.querySelector('.cm-close').onclick = answered;
   if (navigator.vibrate) { try { navigator.vibrate(120); } catch (e) {} }
 }
 
@@ -4659,7 +4666,7 @@ function renderChatView(forceBottom) {
   // looking at the chat marks everything as read
   const v = document.getElementById('view-chat');
   if (v && v.style.display !== 'none' && chatMessages.length) {
-    localStorage.setItem(chatSeenKey(), chatMessages[chatMessages.length - 1].created_at);
+    chatRaise(chatSeenKey(), chatMessages[chatMessages.length - 1].created_at);
     const banner = document.getElementById('chatMentionBanner');
     if (banner) banner.remove();
   }
