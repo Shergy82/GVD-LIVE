@@ -12,7 +12,9 @@ const MAX_FAILS = 10;
 const LOCK_MINUTES = 15;
 const MIN_PASSWORD = 6;
 
-const opts = { region: 'us-central1', cors: true };
+// London, next to the database. The US copy stays for a while so phones with an older copy of an app can still sign in
+// (remove 'us-central1' once the logs show no more calls: see gvd-hub LONDON_MOVE_PLAN.md).
+const opts = { region: ['europe-west2', 'us-central1'], cors: true };
 // Reset emails go out through the same Gmail account the invoices inbox already uses
 const GMAIL_USER = defineSecret('GMAIL_USER');
 const GMAIL_APP_PASSWORD = defineSecret('GMAIL_APP_PASSWORD');

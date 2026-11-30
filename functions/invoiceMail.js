@@ -171,6 +171,7 @@ async function rematchUnassigned(db, dryRun) {
 }
 
 exports.rematchUnassignedInvoices = onSchedule({
+  region: 'europe-west2',
   schedule: 'every 15 minutes', timeZone: 'Europe/London', memory: '1GiB', timeoutSeconds: 300
 }, async () => {
   const db = getFirestore();
@@ -180,6 +181,7 @@ exports.rematchUnassignedInvoices = onSchedule({
 exports.rematchUnassigned = rematchUnassigned;
 
 exports.importInvoiceEmails = onSchedule({
+  region: 'europe-west2',
   schedule: 'every 5 minutes', timeZone: 'Europe/London', memory: '1GiB', timeoutSeconds: 300,
   secrets: [GMAIL_USER, GMAIL_APP_PASSWORD]
 }, async () => {

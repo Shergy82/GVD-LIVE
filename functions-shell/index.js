@@ -1,7 +1,7 @@
 /* Left behind in the old gvd-live project after GVD Live moved into the Hub project.
    Hosting can only send /files/** to a function in its own project, so this one function sends the request on to the real siteFile. */
 const { onRequest } = require('firebase-functions/v2/https');
-const TARGET = 'https://us-central1-gvd-hub.cloudfunctions.net/siteFile';
+const TARGET = 'https://europe-west2-gvd-hub.cloudfunctions.net/siteFile';
 
 exports.siteFile = onRequest({ region: 'us-central1' }, (req, res) => {
   const id = (req.path || '').split('/').filter(Boolean).pop() || '';

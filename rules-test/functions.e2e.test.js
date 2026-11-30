@@ -8,7 +8,7 @@ const { legacyHash } = require('../functions/credentials');
 process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080';
 initializeApp({ projectId: 'demo-gvd' });
 const db = getFirestore();
-const FN = 'http://127.0.0.1:5001/demo-gvd/us-central1/';
+const FN = 'http://127.0.0.1:5001/demo-gvd/europe-west2/';
 
 async function call(name, data, idToken) {
   const r = await fetch(FN + name, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(idToken ? { Authorization: 'Bearer ' + idToken } : {}) }, body: JSON.stringify({ data }) });

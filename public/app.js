@@ -37,7 +37,7 @@ let auth = null;
 let fns = null;
 if (db) {
   auth = firebase.auth();
-  fns = firebase.app().functions('us-central1');
+  fns = firebase.app().functions('europe-west2');
   if (USE_EMULATOR) {
     db.useEmulator('127.0.0.1', 8080);
     auth.useEmulator('http://127.0.0.1:9099');
