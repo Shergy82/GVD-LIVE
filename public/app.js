@@ -720,6 +720,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   if (!auth) { showView('view-login'); return; }
 
+  // An invite link (?join=1) on a device with nobody signed in. A device already signed in just opens as usual.
+  if (urlParams.has('join') && !localStorage.getItem('gvd_current_user_id')) { showJoinForm(); return; }
+
   // Restore a signed-in session: Firebase keeps the sign-in, and we ask the server for fresh role claims.
   const fbUser = await new Promise(resolve => { const off = auth.onAuthStateChanged(u => { off(); resolve(u); }); });
   const storedUserId = localStorage.getItem('gvd_current_user_id');
@@ -4846,7 +4849,47 @@ function setupChatListeners() {
 // -------------------------------------------------------------------
 // EVENT HANDLERS & AUTH LOGIC
 // -------------------------------------------------------------------
+// ---- Inviting trades: a link to GVD Live only. It opens the join form; the account still waits for an Owner or Admin to approve it ----
+const inviteUrl = () => `${window.location.origin}/?join=1`;
+const inviteText = () => `You're invited to join GVD Live, the GVD Contracts works planner. Tap to create your account. Once we approve it you'll see your work:`;
+function openInviteModal() {
+  if (!currentUser || !isManagementUser(currentUser)) return;
+  const url = inviteUrl(), full = `${inviteText()} ${url}`;
+  document.getElementById('inviteLink').value = url;
+  document.getElementById('inviteWhatsApp').href = `https://wa.me/?text=${encodeURIComponent(full)}`;
+  document.getElementById('inviteSms').href = `sms:?&body=${encodeURIComponent(full)}`;
+  document.getElementById('inviteShare').style.display = navigator.share ? '' : 'none';
+  const qr = document.getElementById('inviteQr');
+  const draw = () => { qr.innerHTML = generateQRCodeSVG(url); };
+  qr.closest('details').open = false;
+  qr.closest('details').ontoggle = e => { if (e.target.open) draw(); };   // drawn when asked for: the QR library loads after the app
+  openModal('modalInvite');
+}
+async function copyInviteLink() {
+  const box = document.getElementById('inviteLink');
+  try { await navigator.clipboard.writeText(box.value); }
+  catch (e) { box.focus(); box.select(); if (!document.execCommand('copy')) { showGreenToast('Press and hold the link to copy it'); return; } }
+  showGreenToast('📋 Link copied');
+}
+function setupInviteButtons() {
+  document.getElementById('inviteCopy').addEventListener('click', copyInviteLink);
+  document.getElementById('inviteShare').addEventListener('click', async () => {
+    try { await navigator.share({ title: 'Join GVD Live', text: inviteText(), url: inviteUrl() }); }
+    catch (e) { if (e.name !== 'AbortError') copyInviteLink(); }   // sharing not allowed here: copy it instead
+  });
+}
+// Someone who followed an invite: the join form, for a trade account only (no choosing Manager or Admin)
+function showJoinForm() {
+  document.getElementById('registerTitle').textContent = 'Join GVD Live';
+  document.getElementById('registerSub').textContent = 'GVD Contracts has invited you. Create your account below. We will approve it, then you will see your work.';
+  document.getElementById('regRole').value = 'Operative';
+  document.getElementById('regRoleGroup').style.display = 'none';
+  document.getElementById('registerSubmitBtn').textContent = 'Create my account';
+  showView('view-register');
+}
+
 function setupEventListeners() {
+  setupInviteButtons();
   const mobileMenuBtn = document.getElementById('btnMobileMenu');
   if (mobileMenuBtn) mobileMenuBtn.addEventListener('click', () => document.getElementById('appHeader').classList.toggle('menu-open'));
 
@@ -4854,6 +4897,7 @@ function setupEventListeners() {
     btn.addEventListener('click', () => {
       document.getElementById('appHeader').classList.remove('menu-open');
       if (btn.dataset.help) { window.open('https://gvd-hub.web.app/help/operative/', '_blank', 'noopener'); return; }   // the how-to guide
+      if (btn.dataset.invite) { openInviteModal(); return; }
       if (!btn.dataset.target) return;
       activeSiteId = null;
       showView(btn.dataset.target);
@@ -5045,6 +5089,7 @@ async function handleRegister(e) {
   try {
     const res = await callFn('register', { full_name, email, phone, role: regRoleSelect, password });
     await signInWithServerSession(res);
+    if (new URLSearchParams(window.location.search).has('join')) history.replaceState(null, '', window.location.pathname);
     if (res.user.status === 'Active') {
       alert('Registration successful! Your account has been registered and activated as the Owner.');
       startSyncOnce();

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://europe-west2-gvd-hub.cloudfunctions.net" crossorigin>
   <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
   <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
-  <link rel="stylesheet" href="/styles.css?v=54.0">
+  <link rel="stylesheet" href="/styles.css?v=55.0">
   <link rel="manifest" href="/manifest.json">
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
@@ -38,6 +38,7 @@
       <button class="nav-item" data-target="view-accident" id="navAccidentBtn" title="Report an accident, injury or near miss"><span class="nav-ico">🩹</span><span class="nav-lbl">Report accident</span></button>
       <button class="nav-item" data-help="1" id="navHelpBtn" title="Step-by-step guide"><span class="nav-ico">❓</span><span class="nav-lbl">Help</span></button>
       <button class="nav-item" data-target="view-feedback" id="navFeedbackBtn"><span class="nav-ico">⭐</span><span class="nav-lbl">Feedback</span></button>
+      <button class="nav-item manager-admin-only" data-invite="1" id="navInviteBtn" title="Send a trade the link to join GVD Live"><span class="nav-ico">📨</span><span class="nav-lbl">Invite trades</span></button>
       <button class="nav-item admin-only" data-target="view-admin" id="navAdminBtn"><span class="nav-ico">⚙️</span><span class="nav-lbl">Admin Settings</span> <span id="pendingBadge" class="badge-pending" style="display:none; background: #ef4444; color: white; border-radius: 999px; padding: 2px 6px; font-size: 0.75rem; margin-left: 4px;">0</span></button>
       
       <!-- Operative Links -->
@@ -87,8 +88,8 @@
     <!-- Registration View -->
     <div id="view-register" class="auth-wrapper" style="display: none;">
       <div class="auth-header">
-        <h2>Register Account</h2>
-        <p>Create an account to join your workforce planner</p>
+        <h2 id="registerTitle">Register Account</h2>
+        <p id="registerSub">Create an account to join your workforce planner</p>
       </div>
       <div id="registerAlert" class="alert-box alert-error" style="display: none;"></div>
       <form id="registerForm">
@@ -104,7 +105,7 @@
           <label for="regPhone">Phone Number</label>
           <input type="tel" id="regPhone" class="form-control" required placeholder="07700 900000">
         </div>
-        <div class="form-group">
+        <div class="form-group" id="regRoleGroup">
           <label for="regRole">Role</label>
           <select id="regRole" class="form-control">
             <option value="Operative" selected>Operative</option>
@@ -938,6 +939,28 @@
     </div>
   </div>
 
+  <!-- Modal: Invite a trade to GVD Live -->
+  <div class="modal-overlay" id="modalInvite">
+    <div class="modal-card" style="max-width: 440px;">
+      <div class="modal-header">
+        <h3>📨 Invite a trade to GVD Live</h3>
+        <button class="close-btn" data-close="modalInvite">&times;</button>
+      </div>
+      <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 14px;">Send this link. They create their own account for GVD Live only, and it stays locked until an Owner or Admin approves it.</p>
+      <div class="invite-actions">
+        <button type="button" class="btn btn-primary" id="inviteShare">📤 Share link</button>
+        <a class="btn invite-wa" id="inviteWhatsApp" target="_blank" rel="noopener">WhatsApp</a>
+        <a class="btn btn-outline" id="inviteSms" target="_blank" rel="noopener">Text message</a>
+        <button type="button" class="btn btn-outline" id="inviteCopy">📋 Copy link</button>
+      </div>
+      <input type="text" id="inviteLink" class="form-control" readonly style="font-size: 0.85rem; margin-top: 12px;">
+      <details style="margin-top: 14px;">
+        <summary style="cursor: pointer; font-weight: 600; font-size: 0.9rem;">Show a QR code for them to scan</summary>
+        <div id="inviteQr" style="margin-top: 12px;"></div>
+      </details>
+    </div>
+  </div>
+
   <!-- Modal: Diary Entry -->
   <div class="modal-overlay" id="modalDiary">
     <div class="modal-card">
@@ -1247,7 +1270,7 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.8.0/firebase-storage-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.8.0/firebase-functions-compat.js"></script>
-  <script defer src="/app.js?v=127.0"></script>
+  <script defer src="/app.js?v=128.0"></script>
   <script defer src="/reports.js?v=1.5"></script>
   <script defer src="/invoice-template.js?v=1.5"></script>
   <script defer src="/my-invoice.js?v=126"></script>
