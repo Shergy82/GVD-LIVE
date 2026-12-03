@@ -3256,7 +3256,7 @@ function openPhotoLightbox(photo) {
 }
 
   // Tab 3: PDF Files
-  const sitePdfs = allPdfs.filter(pdf => String(pdf.site_id) === String(site.id));
+  const sitePdfs = allPdfs.filter(pdf => String(pdf.site_id) === String(site.id) && pdf.file_type !== 'invoice');   // invoices live in the invoice and purchase-order screens, not in this list
   const pdfList = document.getElementById('pdfListContainer');
   if (sitePdfs.length === 0) {
     pdfList.innerHTML = `<p style="color: var(--text-muted);">No PDF documents uploaded yet.</p>`;
