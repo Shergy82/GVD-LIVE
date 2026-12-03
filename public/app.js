@@ -3381,7 +3381,7 @@ function openPhotoLightbox(photo) {
     // Per-property review link (for a customer who has lost the QR code)
     {
       const url = `https://gvd-live.web.app/review/${site.customer_token}`;
-      const msg = `Hello, thank you for choosing GVD Contracts for the work at ${site.address}. We would really appreciate your feedback. It only takes a minute: ${url}`;
+      const msg = `Hello, thank you for allowing GVD Contracts to carry out the work at ${site.address}. We would really appreciate your feedback. It only takes a minute: ${url}`;
       document.getElementById('reviewLink').value = url;
       document.getElementById('reviewWhatsApp').href = `https://wa.me/?text=${encodeURIComponent(msg)}`;
       document.getElementById('reviewSms').href = `sms:?&body=${encodeURIComponent(msg)}`;
