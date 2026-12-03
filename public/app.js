@@ -846,6 +846,8 @@ function onUserAuthenticated() {
   };
   document.querySelectorAll('.admin-only').forEach(el => applyRoleVisibility(el, isOwnerOrAdmin));
   document.querySelectorAll('.manager-admin-only').forEach(el => applyRoleVisibility(el, isManagerOrHigher));
+  const diaryNav = document.getElementById('navDiaryBtn');
+  if (diaryNav) diaryNav.style.display = isAdminPlus(currentUser) ? '' : 'none';   // Diary and holidays live in the Hub app, for Admin and above
   document.querySelectorAll('.op-only').forEach(el => {
     el.style.display = (!isManagerOrHigher) ? '' : 'none';
   });
@@ -858,7 +860,7 @@ function onUserAuthenticated() {
   updatePendingUsersBadge();
   registerDevicePushSubscription(false);
   updateCleanPushUI();
-  if (isManagerOrHigher) startDiarySync();
+  if (isManagerOrHigher) startLeaveSync();
   startPOSync();
   startFeedbackSync();
   startChatSync();
@@ -1003,8 +1005,6 @@ function renderActiveView() {
     ensureAccidentFrame();
   } else if (viewId === 'view-admin') {
     renderAdminSettingsView();
-  } else if (viewId === 'view-diary') {
-    renderDiaryView();
   } else if (viewId === 'view-invoices') {
     renderInvoicesView();
   } else if (viewId === 'view-finance') {
@@ -2116,6 +2116,8 @@ async function applyShiftDrop(mode) {
   if (!drop) return;
   const shift = allShifts.find(s => parseInt(s.id) === parseInt(drop.shiftId));
   if (!shift) return;
+  const awayRec = shift.operative_id ? leaveBlock(shift.operative_id, drop.date, shift.shift_period) : null;
+  if (awayRec) { alert(leaveClashMessage(shift.operative_id, [{ date: drop.date, rec: awayRec }]).replace('NOT SAVED', 'NOT MOVED')); return; }
   const todayStr = diaryDateKey(new Date());
   let target = shift;
 
@@ -2752,17 +2754,6 @@ function mapsHref(addr) { const q = encodeURIComponent(addr); return isAppleDevi
 // a map link never also triggers the card or chip it sits inside
 document.addEventListener('click', e => { if (e.target.closest && e.target.closest('a.map-link')) e.stopPropagation(); }, true);
 function mapsAnchor(addr) { return addr ? `<a href="${diaryEsc(mapsHref(addr))}" target="_blank" rel="noopener" class="map-link" title="Open in Maps" style="color: inherit; text-decoration: underline; text-decoration-style: dotted;">${diaryEsc(addr)}</a>` : ''; }
-// An address for a diary entry: the linked site's address, else the address typed in the title (read up to its postcode)
-function diaryMapQuery(e) {
-  const site = e.site_id ? allSites.find(s => String(s.id) === String(e.site_id)) : null;
-  if (site && site.address) return site.address;
-  const t = String(e.title || '');
-  const pc = t.match(/[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}/i);
-  if (!pc) return '';
-  const upto = t.slice(0, pc.index + pc[0].length);
-  const start = upto.search(/(?:flat\s*)?\d/i);
-  return (start >= 0 ? upto.slice(start) : upto).trim();
-}
 function mapsLinkHtml(addr) { return addr ? `<a href="${diaryEsc(mapsHref(addr))}" target="_blank" rel="noopener" style="color: inherit; text-decoration: underline; text-decoration-style: dotted;">📍 ${diaryEsc(addr)}</a>` : ''; }
 function phoneNumbersIn(text) { return String(text || '').match(/\+?\d[\d\s().-]{7,}\d/g) || []; }
 function telLinkHtml(num) { return `<a href="tel:${diaryEsc(String(num).replace(/[^\d+]/g, ''))}" style="color: var(--primary);">📞 ${diaryEsc(String(num).trim())}</a>`; }
@@ -4905,6 +4896,7 @@ function setupEventListeners() {
       document.getElementById('appHeader').classList.remove('menu-open');
       if (btn.dataset.help) { window.open('https://gvd-hub.web.app/help/operative/', '_blank', 'noopener'); return; }   // the how-to guide
       if (btn.dataset.invite) { openInviteModal(); return; }
+      if (btn.dataset.holidays) { openHolidaysApp('#/diary'); return; }
       if (!btn.dataset.target) return;
       activeSiteId = null;
       showView(btn.dataset.target);
@@ -5058,7 +5050,6 @@ function setupEventListeners() {
     btn.addEventListener('click', () => closeModal(btn.dataset.close));
   });
 
-  setupDiaryListeners();
   document.getElementById('poForm').addEventListener('submit', handleRequestPO);
   setupInvoiceListeners();
   document.getElementById('btnShiftDropMove').addEventListener('click', () => applyShiftDrop('move'));
@@ -5205,7 +5196,7 @@ async function handleLogout() {
       await db.collection('users').doc(String(currentUser.id)).collection('subscriptions').doc(devId).delete().catch(console.warn);
     }
   }
-  stopDiarySync();
+  stopLeaveSync();
   stopPOSync();
   stopFeedbackSync();
   stopChatSync();
@@ -5575,7 +5566,9 @@ function bookedElsewhere(opId, date, period, siteId, excludeId) {
 function alsoBookedNote(s) {
   if (!s || s.is_drying_day || !s.operative_id) return '';
   const names = bookedElsewhere(s.operative_id, s.shift_date, s.shift_period, s.site_id, s.id);
-  return names.length ? `<div class="sc-also" title="Also booked on another job at the same time">⚠ Also booked at ${diaryEsc(names.join(', '))}</div>` : '';
+  const away = leaveBlock(s.operative_id, s.shift_date, s.shift_period);   // booked before they were marked off: flag it so it gets moved
+  return (away ? `<div class="sc-also" title="Marked off in Holidays / Calendar after this was booked">🚫 ${diaryEsc(away.kind === 'holiday' ? 'On holiday' : 'Unavailable')}: move this shift</div>` : '') +
+    (names.length ? `<div class="sc-also" title="Also booked on another job at the same time">⚠ Also booked at ${diaryEsc(names.join(', '))}</div>` : '');
 }
 // The same heads-up inside the Assign Shift box; it only informs and never stops the shift being saved
 function updateShiftBookedNote() {
@@ -5583,6 +5576,13 @@ function updateShiftBookedNote() {
   if (!box) return;
   const sel = document.getElementById('shiftOpSelect');
   const period = (document.querySelector('input[name="shiftPeriod"]:checked') || {}).value || 'all_day';
+  const away = document.getElementById('shiftAwayNote');
+  if (away) {
+    const rec = leaveBlock(sel.value, document.getElementById('shiftDateInput').value, period);
+    const nm = (sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].textContent : 'They').replace(/\s*\(.*\)\s*$/, '');
+    away.textContent = rec ? `🚫 ${nm} is ${leaveWhy(rec)}. They cannot be booked on this date.` : '';
+    away.style.display = rec ? 'block' : 'none';
+  }
   const names = bookedElsewhere(sel.value, document.getElementById('shiftDateInput').value, period, document.getElementById('shiftSiteSelect').value, document.getElementById('shiftIdInput').value);
   if (!names.length) { box.style.display = 'none'; box.textContent = ''; return; }
   const who = (sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].textContent : 'They').replace(/\s*\(.*\)\s*$/, '');
@@ -5814,6 +5814,22 @@ async function saveShiftFromForm() {
   const isFinish = document.getElementById('shiftFinishChk').checked;
   const shift_period = document.querySelector('input[name="shiftPeriod"]:checked')?.value || 'all_day';
   const todayStr = new Date().toISOString().split('T')[0];
+
+  // Nobody can be booked on a day they are away (holiday or unavailable, set in GVD Hub > Holidays / Calendar)
+  {
+    const wantDates = [];
+    if (shiftId) wantDates.push(shift_date);
+    else {
+      const dup = document.getElementById('shiftDuplicateChk')?.checked;
+      const n = dup ? Math.max(1, parseInt(document.getElementById('shiftDuplicateDaysInput')?.value) || 1) : 1;
+      const [yy, mm, dd] = shift_date.split('-').map(Number);
+      const wk = !!document.getElementById('shiftDuplicateWeekends')?.checked;
+      let off = -1;
+      for (let i = 0; i < n; i++) { let d; do { off++; d = new Date(yy, mm - 1, dd + off); } while (dup && !wk && isWeekendDay(d)); wantDates.push(diaryDateKey(d)); }
+    }
+    const hits = wantDates.map(date => ({ date, rec: leaveBlock(operative_id, date, shift_period) })).filter(h => h.rec);
+    if (hits.length) { alert(leaveClashMessage(operative_id, hits)); return; }
+  }
 
   let targetShift = null;
 
@@ -6149,229 +6165,66 @@ function closeModal(id) {
 
 
 // -------------------------------------------------------------------
-// DIARY (Owner / Admin / Manager, not operatives). Entries live in Firestore `diary`.
-// Assignees are notified on save via the `notifications` collection; a scheduled
-// Cloud Function (functions/index.js) sends the 7am reminder on the day.
+// DIARY: moved to GVD Hub > Holidays / Calendar (Admin and above). Same `diary` records; this app only keeps the two small helpers below
+// (other screens use them) and a button that opens the new app.
 // -------------------------------------------------------------------
-let allDiary = [];
-let diaryUnsub = null;
-let diaryMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
-
 function diaryEsc(v) {
   return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-
-function diaryWindowLabel(t) {
-  const m = /^(\d{2}):(\d{2})-(\d{2}):(\d{2})$/.exec(t || '');
-  if (!m) return t || '';
-  const h = n => { const x = parseInt(n, 10); return (x % 12 || 12) + (x >= 12 ? 'pm' : 'am'); };
-  return `${h(m[1])}-${h(m[3])}`;
-}
-
-function diaryAssigneeNames(entry, firstNameOnly) {
-  return (entry.assignee_ids || []).map(id => {
-    const u = allUsers.find(x => String(x.id) === String(id));
-    if (!u) return 'Unknown';
-    return firstNameOnly ? String(u.full_name || '').split(' ')[0] : u.full_name;
-  }).join(', ');
 }
 
 function diaryDateKey(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-function startDiarySync() {
-  if (diaryUnsub || !db || !currentUser || !isManagementUser(currentUser)) return;
-  diaryUnsub = listenWithRetry('diary', onErr => db.collection('diary').onSnapshot(snapshot => {
-    allDiary = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
-    const el = document.getElementById('view-diary');
-    if (el && el.style.display !== 'none') renderDiaryView();
+// -------------------------------------------------------------------
+// TIME OFF (holiday / unavailable), set by Owners and Admins in GVD Hub > Holidays / Calendar and stored in `leave`.
+// Management read it here only to refuse booking someone on a day they are away.
+// -------------------------------------------------------------------
+let allLeave = [];
+let leaveUnsub = null;
+function startLeaveSync() {
+  if (leaveUnsub || !db || !currentUser || !isManagementUser(currentUser)) return;
+  leaveUnsub = listenWithRetry('leave', onErr => db.collection('leave').onSnapshot(snapshot => {
+    allLeave = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+    const el = document.getElementById('modalShift');
+    if (el && el.classList.contains('active')) updateShiftBookedNote();
   }, onErr));
 }
-
-function stopDiarySync() {
-  if (diaryUnsub) diaryUnsub();
-  diaryUnsub = null;
-  allDiary = [];
+function stopLeaveSync() {
+  if (leaveUnsub) leaveUnsub();
+  leaveUnsub = null;
+  allLeave = [];
+}
+// The leave record that stops this person working on this date and shift period ('all_day' | 'am' | 'pm'), or null. A half day (single day, am or pm) only blocks that half.
+function leaveBlock(userId, date, period) {
+  if (!userId || !date) return null;
+  const per = period === 'am' || period === 'pm' ? period : 'all_day';
+  return allLeave.find(r => {
+    if (String(r.user_id) !== String(userId) || date < r.start || date > r.end) return false;
+    const part = r.start === r.end && (r.part === 'am' || r.part === 'pm') ? r.part : 'full';
+    return part === 'full' || per === 'all_day' || per === part;
+  }) || null;
+}
+function leaveWhy(rec) {
+  const half = rec.start === rec.end && rec.part === 'am' ? ' (morning)' : rec.start === rec.end && rec.part === 'pm' ? ' (afternoon)' : '';
+  return `${rec.kind === 'holiday' ? 'on holiday' : 'unavailable'}${half}${rec.start === rec.end ? ' on ' + formatUKDate(rec.start) : ' from ' + formatUKDate(rec.start) + ' to ' + formatUKDate(rec.end)}`;
+}
+function leaveClashMessage(userId, hits) {   // hits: [{date, rec}]
+  const u = allUsers.find(x => String(x.id) === String(userId));
+  const name = u ? u.full_name : 'This person';
+  const rec = hits[0].rec;
+  const days = hits.length > 1 ? `\n\nDays affected: ${hits.map(h => formatUKDate(h.date)).join(', ')}` : '';
+  return `NOT SAVED: ${name} is ${leaveWhy(rec)}${rec.reason ? ' (' + rec.reason + ')' : ''}, so cannot be booked then.${days}\n\nPick another person or date. If this is wrong, an Admin can change it in GVD Hub > Holidays / Calendar.`;
 }
 
-// Diary is filtered by people: tick whose entries to show (admin level and above), any combination
-let diaryHidden = [];      // people unticked
-let diaryShowOthers = false; // entries that only involve operatives, or nobody
-try { diaryHidden = JSON.parse(localStorage.getItem('gvd_diary_hidden') || '[]'); diaryShowOthers = localStorage.getItem('gvd_diary_others') === '1'; } catch (e) {}
-function diaryFilterMatches(e) {
-  const mgmtIds = managerUsers().map(u => String(u.id));
-  const ids = (e.assignee_ids || []).map(String);
-  const involved = ids.filter(id => mgmtIds.includes(id));
-  if (!involved.length) return diaryShowOthers;
-  return involved.some(id => !diaryHidden.includes(id));
-}
-function refreshDiaryFilterSelect() {
-  const box = document.getElementById('diaryFilter');
-  if (!box) return;
-  const people = managerUsers().filter(u => u.status === 'Active' || allDiary.some(e => (e.assignee_ids || []).map(String).includes(String(u.id))));
-  const chip = (key, label, on, color) => `<label style="display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; cursor: pointer; font-size: 0.85rem; font-weight: 700; border: 2px solid ${color}; background: ${on ? color : 'transparent'}; color: ${on ? '#fff' : 'var(--text-main, inherit)'};"><input type="checkbox" data-diary-who="${diaryEsc(key)}"${on ? ' checked' : ''} style="accent-color: ${color};"> ${diaryEsc(label)}</label>`;
-  box.innerHTML = '<span style="font-size: 0.8rem; color: var(--text-muted);">Show:</span>' +
-    people.map(u => chip(String(u.id), u.full_name, !diaryHidden.includes(String(u.id)), userColor(String(u.id)))).join('') +
-    chip('__others__', 'Others', diaryShowOthers, '#64748b');
-  box.querySelectorAll('input[data-diary-who]').forEach(inp => inp.addEventListener('change', () => {
-    const k = inp.dataset.diaryWho;
-    if (k === '__others__') diaryShowOthers = inp.checked;
-    else diaryHidden = inp.checked ? diaryHidden.filter(x => x !== k) : diaryHidden.concat(k);
-    try { localStorage.setItem('gvd_diary_hidden', JSON.stringify(diaryHidden)); localStorage.setItem('gvd_diary_others', diaryShowOthers ? '1' : '0'); } catch (e) {}
-    renderDiaryView();
-  }));
+function isAdminPlus(user) {   // Owner or Admin (not Manager): who may use Holidays / Calendar
+  return !!user && (user.role === 'Owner' || user.role === 'Admin' || user.email === 'phil@gvdcontracts.com');
 }
 
-function renderDiaryView() {
-  if (!currentUser || !isManagementUser(currentUser)) return;
-  refreshDiaryFilterSelect();
-  const year = diaryMonth.getFullYear();
-  const month = diaryMonth.getMonth();
-  document.getElementById('diaryMonthLabel').textContent = diaryMonth.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
-
-  const todayKey = diaryDateKey(new Date());
-  const byDate = {};
-  const diaryEntries = allDiary.filter(diaryFilterMatches);
-  diaryEntries.forEach(e => { (byDate[e.date] = byDate[e.date] || []).push(e); });
-  Object.values(byDate).forEach(list => list.sort((a, b) => (a.time || '').localeCompare(b.time || '')));
-
-  const first = new Date(year, month, 1);
-  const startOffset = (first.getDay() + 6) % 7; // Monday first
-  let html = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<div class="diary-dow">${d}</div>`).join('');
-  for (let i = 0; i < 42; i++) {
-    const d = new Date(year, month, 1 - startOffset + i);
-    const key = diaryDateKey(d);
-    const chips = (byDate[key] || []).map(e =>
-      `<span class="diary-chip" data-entry="${diaryEsc(e.id)}" style="background: ${userColor((e.assignee_ids || [])[0] || '')};"><strong class="dc-who">${diaryEsc(diaryAssigneeNames(e, true) || 'Unassigned')}</strong> <span class="dc-win">${diaryEsc(diaryWindowLabel(e.time))}</span> <span class="dc-title">${diaryEsc(e.title)}</span>${diaryMapQuery(e) ? ` <a class="map-link" href="${diaryEsc(mapsHref(diaryMapQuery(e)))}" target="_blank" rel="noopener" title="Open in Maps" style="text-decoration: none;">📍</a>` : ''}</span>`).join('');
-    html += `<div class="diary-cell${d.getMonth() !== month ? ' other-month' : ''}${key === todayKey ? ' today' : ''}" data-date="${key}"><div class="diary-daynum">${d.getDate()}</div>${chips}</div>`;
-  }
-  const grid = document.getElementById('diaryGrid');
-  grid.innerHTML = html;
-  grid.querySelectorAll('.diary-cell').forEach(cell => {
-    cell.addEventListener('click', (ev) => {
-      const chip = ev.target.closest('.diary-chip');
-      if (chip) openDiaryModal(chip.dataset.entry);
-      else openDiaryModal(null, cell.dataset.date);
-    });
-  });
-
-  const monthEntries = diaryEntries.filter(e => (e.date || '') >= todayKey)
-    .sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
-  const agenda = document.getElementById('diaryAgenda');
-  if (monthEntries.length === 0) {
-    agenda.innerHTML = '<p style="color: var(--text-muted);">No upcoming diary entries.</p>';
-    return;
-  }
-  agenda.innerHTML = monthEntries.map(e => {
-    const site = allSites.find(s => String(s.id) === String(e.site_id));
-    const names = diaryAssigneeNames(e, false);
-    return `<div class="diary-agenda-item" data-entry="${diaryEsc(e.id)}">
-      <strong>${diaryEsc(formatUKDate(e.date))}${e.time ? ' · ' + diaryEsc(diaryWindowLabel(e.time)) : ''} - ${diaryEsc(e.title)}</strong>
-      <div style="font-size: 0.9rem; margin-top: 2px;">👤 <strong>${names ? diaryEsc(names) : 'No one assigned'}</strong></div>
-      <div style="font-size: 0.85rem; color: var(--text-muted);">${site ? '🏗️ ' + diaryEsc(site.address) : ''}${site && e.reminder_7am ? ' · ' : ''}${e.reminder_7am ? '⏰ 7am reminder' : ''}</div>
-      ${diaryMapQuery(e) ? `<div style="margin-top: 4px;"><a class="map-link" href="${diaryEsc(mapsHref(diaryMapQuery(e)))}" target="_blank" rel="noopener" style="color: var(--primary); font-weight: 600; font-size: 0.85rem;">🧭 Open in Maps</a></div>` : ''}
-      ${e.notes ? `<div style="font-size: 0.85rem; margin-top: 4px;">${diaryEsc(e.notes)}</div>` : ''}
-    </div>`;
-  }).join('');
-  agenda.querySelectorAll('.diary-agenda-item').forEach(el => {
-    el.addEventListener('click', () => openDiaryModal(el.dataset.entry));
-  });
-}
-
-function openDiaryModal(entryId, presetDate = null) {
-  const entry = entryId ? allDiary.find(e => e.id === entryId) : null;
-  document.getElementById('modalDiaryTitle').textContent = entry ? 'Edit Diary Entry' : 'Add Diary Entry';
-  document.getElementById('diaryIdInput').value = entry ? entry.id : '';
-  document.getElementById('diaryTitleInput').value = entry ? entry.title : '';
-  document.getElementById('diaryDateInput').value = entry ? entry.date : (presetDate || diaryDateKey(new Date()));
-  const timeSel = document.getElementById('diaryTimeInput');
-  Array.from(timeSel.options).filter(o => o.dataset.legacy).forEach(o => o.remove());
-  if (entry && entry.time && !Array.from(timeSel.options).some(o => o.value === entry.time)) {
-    const legacy = document.createElement('option');
-    legacy.value = entry.time; legacy.textContent = entry.time; legacy.dataset.legacy = '1';
-    timeSel.appendChild(legacy);
-  }
-  timeSel.value = entry ? (entry.time || '') : '';
-  document.getElementById('diaryNotesInput').value = entry ? (entry.notes || '') : '';
-  document.getElementById('diaryReminderChk').checked = entry ? entry.reminder_7am !== false : true;
-
-  const siteSel = document.getElementById('diarySiteSelect');
-  siteSel.innerHTML = '<option value="">No site</option>' + allSites
-    .filter(s => !s.is_archived)
-    .map(s => `<option value="${diaryEsc(s.id)}">${diaryEsc(s.address)}</option>`).join('');
-  siteSel.value = entry && entry.site_id != null ? String(entry.site_id) : '';
-
-  const selected = new Set((entry ? entry.assignee_ids || [] : []).map(String));
-  document.getElementById('diaryAssigneeList').innerHTML = allUsers
-    .filter(u => u.status === 'Active' && (isManagementUser(u) || selected.has(String(u.id))))
-    .map(u => `<label class="dy-chip"><input type="checkbox" class="diary-assignee" value="${diaryEsc(u.id)}"${selected.has(String(u.id)) ? ' checked' : ''}><span>${diaryEsc(u.full_name)}<small>${diaryEsc(u.role)}</small></span></label>`).join('');
-
-  document.getElementById('btnDeleteDiary').style.display = entry ? '' : 'none';
-  openModal('modalDiary');
-}
-
-async function handleSaveDiary(e) {
-  e.preventDefault();
-  if (!db || !currentUser || !isManagementUser(currentUser)) return;
-
-  const existingId = document.getElementById('diaryIdInput').value;
-  const previous = existingId ? allDiary.find(x => x.id === existingId) : null;
-  const assignee_ids = Array.from(document.querySelectorAll('.diary-assignee:checked')).map(c => String(c.value));
-  const siteVal = document.getElementById('diarySiteSelect').value;
-  const entry = {
-    title: document.getElementById('diaryTitleInput').value.trim(),
-    date: document.getElementById('diaryDateInput').value,
-    time: document.getElementById('diaryTimeInput').value || '',
-    site_id: siteVal || null,
-    notes: document.getElementById('diaryNotesInput').value.trim(),
-    assignee_ids,
-    reminder_7am: document.getElementById('diaryReminderChk').checked,
-    created_by: previous ? previous.created_by : String(currentUser.id),
-    updated_at: new Date().toISOString()
-  };
-  const id = existingId || 'diary_' + Date.now();
-
-  try {
-    await db.collection('diary').doc(id).set({ id, ...entry });
-  } catch (err) {
-    alert('Could not save diary entry: ' + err.message);
-    return;
-  }
-
-  // Push to anyone newly added, or everyone if the date/time changed
-  const changed = !previous || previous.date !== entry.date || previous.time !== entry.time;
-  const already = new Set(previous ? (previous.assignee_ids || []).map(String) : []);
-  const toNotify = assignee_ids.filter(uid => changed || !already.has(uid));
-  const site = allSites.find(s => String(s.id) === String(entry.site_id));
-  const body = `${formatUKDate(entry.date)}${entry.time ? ' (' + diaryWindowLabel(entry.time) + ')' : ''}${site ? '\nSite: ' + site.address : ''}${entry.notes ? '\n' + entry.notes : ''}`;
-  await Promise.all(toNotify.map(uid => db.collection('notifications').add({
-    target_user_id: uid,
-    title: (previous ? '📖 Diary updated: ' : '📖 Diary: ') + entry.title,
-    body,
-    created_at: new Date().toISOString()
-  }).catch(err => console.warn('Diary notification failed:', err))));
-
-  closeModal('modalDiary');
-  showGreenToast(toNotify.length ? `📖 Diary saved - ${toNotify.length} notified` : '📖 Diary saved');
-}
-
-async function handleDeleteDiary() {
-  const id = document.getElementById('diaryIdInput').value;
-  if (!id || !db || !confirm('Delete this diary entry?')) return;
-  await db.collection('diary').doc(id).delete().catch(err => alert('Delete failed: ' + err.message));
-  closeModal('modalDiary');
-}
-
-function setupDiaryListeners() {
-  const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
-  on('diaryPrevMonthBtn', () => { diaryMonth = new Date(diaryMonth.getFullYear(), diaryMonth.getMonth() - 1, 1); renderDiaryView(); });
-  on('diaryNextMonthBtn', () => { diaryMonth = new Date(diaryMonth.getFullYear(), diaryMonth.getMonth() + 1, 1); renderDiaryView(); });
-  on('diaryTodayBtn', () => { const n = new Date(); diaryMonth = new Date(n.getFullYear(), n.getMonth(), 1); renderDiaryView(); });
-  on('diaryAddBtn', () => openDiaryModal(null));
-  on('btnDeleteDiary', handleDeleteDiary);
-  const form = document.getElementById('diaryForm');
-  if (form) form.addEventListener('submit', handleSaveDiary);
+// Opens Holidays / Calendar: inside the Hub, ask it to switch to that app; on its own, go to the Hub (which signs in and opens it)
+function openHolidaysApp(hash) {
+  if (window.parent !== window) { window.parent.postMessage({ type: 'gvd-open-app', app: 'holidays', hash: hash || '#/diary' }, 'https://gvd-hub.web.app'); return; }
+  window.open('https://gvd-hub.web.app/#holidays', '_blank', 'noopener');
 }
 
 
@@ -6477,7 +6330,7 @@ async function handleRemoveUserModal() {
 // LOGIN SHARING for people who have never used the app
 // -------------------------------------------------------------------
 // True if there is any sign this person has used the app: a recorded login, a subscribed phone,
-// an opened shift, an uploaded photo/file, a PO, or a diary entry.
+// an opened shift, an uploaded photo/file, or a PO.
 let pushUserIds = new Set();
 let pushIdsLoadedAt = 0;
 
@@ -6503,7 +6356,6 @@ function hasUsedApp(user) {
   if (allPhotos.some(p => String(p.uploader_id) === id)) return true;
   if (allPdfs.some(f => String(f.uploader_id) === id)) return true;
   if (allPOs.some(po => String(po.requested_by_id) === id)) return true;
-  if (allDiary.some(e => String(e.created_by) === id)) return true;
   return false;
 }
 
