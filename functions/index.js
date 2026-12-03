@@ -187,6 +187,60 @@ exports.feedbackPublic = onRequest({ region: 'europe-west2', invoker: 'public', 
 });
 exports._reviewsPage = reviewsPage;
 
+// Branded review page for one property (/review/<customer token>): the link management sends to a customer who has lost their QR code.
+// Sends the review through the same customerFeedback function the QR code page uses, so it lands in the Feedback page the same way.
+const REVIEW_CSS = `*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#f4f6f9;color:#1e293b}
+.w{max-width:600px;margin:0 auto;padding:22px 16px 48px}header{text-align:center;padding:10px 0 18px}header img{height:68px;max-width:80%;object-fit:contain}
+.card{background:#fff;border-radius:18px;padding:26px 22px;box-shadow:0 2px 10px rgba(0,0,0,.08)}h1{font-size:1.6rem;margin:0 0 8px;text-align:center}.sub{color:#475569;text-align:center;line-height:1.5;margin:0 0 18px}
+.stars{display:flex;justify-content:center;gap:6px;margin:6px 0}.stars button{background:none;border:0;font-size:2.6rem;line-height:1;color:#d5dbe4;cursor:pointer;padding:2px 4px}.stars button.on{color:#f5b301}
+.lab{text-align:center;color:#64748b;min-height:1.4em;margin-bottom:14px;font-weight:600}
+label{display:block;font-weight:600;font-size:.9rem;margin:12px 0 5px}input[type=text],input[type=email],input[type=tel],textarea{width:100%;font:inherit;padding:11px 12px;border:1px solid #cbd5e1;border-radius:10px;background:#fff}
+textarea{min-height:120px;resize:vertical}.hp{position:absolute;left:-9999px;opacity:0}.cons{display:flex;gap:10px;align-items:flex-start;font-weight:400;font-size:.85rem;color:#475569;margin-top:14px}.cons input{margin-top:3px}
+.err{color:#b91c1c;font-weight:600;min-height:1.3em;margin:10px 0 0}button.go{width:100%;margin-top:10px;padding:14px;border:0;border-radius:12px;background:#0f6fff;color:#fff;font-size:1.05rem;font-weight:700;cursor:pointer}button.go:disabled{opacity:.6}
+.ok{text-align:center;padding:14px 0}.tick{width:64px;height:64px;border-radius:50%;background:#22a06b;color:#fff;font-size:2rem;line-height:64px;margin:0 auto 14px}footer{text-align:center;color:#94a3b8;font-size:.8rem;margin-top:22px}`;
+function reviewPage(site) {
+  const addr = escH(site.address || '');
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Review GVD Contracts</title><style>${REVIEW_CSS}</style></head><body><div class="w"><header><img src="/gvd-logo.png" alt="GVD Contracts"></header>
+<div class="card" id="card"><h1>How did we do?</h1><p class="sub">Thank you for choosing GVD Contracts${addr ? ` for the work at <strong>${addr}</strong>` : ''}. We would really value your honest feedback. It only takes a minute.</p>
+<div class="stars" id="stars" role="radiogroup" aria-label="Your rating">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-n="${n}" role="radio" aria-checked="false" aria-label="${n} star${n > 1 ? 's' : ''}">★</button>`).join('')}</div>
+<div class="lab" id="lab">Tap a star to rate us</div>
+<label for="nm">Your name *</label><input type="text" id="nm" maxlength="80" autocomplete="name">
+<label for="ad">Property address *</label><input type="text" id="ad" maxlength="200" value="${addr}">
+<label for="em">Email (optional)</label><input type="email" id="em" maxlength="120" autocomplete="email">
+<label for="ph">Phone (optional)</label><input type="tel" id="ph" maxlength="30" autocomplete="tel">
+<label for="cm">Your feedback *</label><textarea id="cm" maxlength="2000" placeholder="Tell us what went well, or what we could do better..."></textarea>
+<label class="cons"><input type="checkbox" id="co"><span>I am happy for my name, address and comments to be recorded with this feedback and shared with the GVD team.</span></label>
+<input type="text" id="hp" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+<div class="err" id="err" role="alert"></div><button type="button" class="go" id="go">Send feedback</button></div>
+<footer>GVD Contracts</footer></div>
+<script>
+(function(){var T=${JSON.stringify(String(site.customer_token))},L=['','Poor','Fair','Good','Very good','Excellent'],r=0,t0=Date.now(),$=function(i){return document.getElementById(i)};
+var bs=document.querySelectorAll('#stars button');function paint(n){bs.forEach(function(b){var on=+b.dataset.n<=n;b.classList.toggle('on',on);b.setAttribute('aria-checked',String(+b.dataset.n===r))})}
+bs.forEach(function(b){b.onclick=function(){r=+b.dataset.n;paint(r);$('lab').textContent=r+' star'+(r>1?'s':'')+' - '+L[r]};b.onmouseenter=function(){paint(+b.dataset.n)};b.onmouseleave=function(){paint(r)}});
+$('go').onclick=function(){var v=function(i){return $(i).value.trim()},e=function(m){$('err').textContent=m};e('');if($('hp').value)return;
+if(!r)return e('Please tap a star to rate us.');if(!v('nm'))return e('Please enter your name.');if(!v('ad'))return e('Please enter the property address.');if(v('cm').length<5)return e('Please tell us a little about your experience.');
+if(v('em')&&!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(v('em')))return e('That email address does not look right.');if(!$('co').checked)return e('Please tick the box to confirm you are happy for us to record your feedback.');
+if(Date.now()-t0<4000)return e('Please take a moment to check your answers, then press Send again.');
+var b=$('go');b.disabled=true;b.textContent='Sending...';
+fetch('https://europe-west2-gvd-hub.cloudfunctions.net/customerFeedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:{token:T,rating:r,comment:v('cm').slice(0,2000),customer_name:v('nm').slice(0,80),customer_address:v('ad').slice(0,200),customer_email:v('em').slice(0,120),customer_phone:v('ph').slice(0,30),consent:true}})})
+.then(function(x){return x.json()}).then(function(j){if(j.error)throw j.error;$('card').innerHTML='<div class="ok"><div class="tick">✓</div><h1>Thank you, '+v0(j)+'!</h1><p class="sub">Your feedback has been sent to the team. We really appreciate you taking the time.</p></div>'})
+.catch(function(x){b.disabled=false;b.textContent='Send feedback';e(x&&x.status==='RESOURCE_EXHAUSTED'?'Your feedback has just been sent. Thank you!':'Sorry, that did not send. Please check your connection and try again.')});
+function v0(){return (document.getElementById('nm')?document.getElementById('nm').value.trim():'').replace(/[<>&"']/g,'')||'again'}};
+})();
+</script></body></html>`;
+}
+exports.reviewPage = onRequest({ region: 'europe-west2', invoker: 'public', memory: '256MiB' }, async (req, res) => {
+  const gone = m => res.status(404).set('Content-Type', 'text/html; charset=utf-8').send(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font-family:sans-serif;text-align:center;padding:60px 20px;color:#475569"><h2>${m}</h2><p>Please contact GVD Contracts for a new link.</p></body>`);
+  try {
+    const token = decodeURIComponent((req.path || '').split('/').filter(Boolean).pop() || '');
+    if (!/^[A-Za-z0-9_-]{10,100}$/.test(token)) return gone('This link is not valid');
+    const q = await db.collection('sites').where('customer_token', '==', token).limit(1).get();
+    if (q.empty) return gone('This link is not valid');
+    res.set('Cache-Control', 'private, max-age=60').set('Content-Type', 'text/html; charset=utf-8').send(reviewPage({ ...q.docs[0].data(), customer_token: token }));
+  } catch (e) { console.error('reviewPage', e.message); res.status(500).send('Something went wrong'); }
+});
+exports._reviewPage = reviewPage;
+
 // Invoices inbox (Gmail) - imports emailed PDF invoices automatically
 exports.importInvoiceEmails = require('./invoiceMail').importInvoiceEmails;
 exports.rematchUnassignedInvoices = require('./invoiceMail').rematchUnassignedInvoices;

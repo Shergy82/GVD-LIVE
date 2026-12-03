@@ -369,6 +369,19 @@
               <button class="btn btn-primary btn-sm no-print" id="btnPrintA4">🖨️ Print / Save A4 PDF</button>
             </div>
 
+            <div class="site-card no-print" style="margin-bottom: 24px;">
+              <h3 style="margin-bottom: 6px;">⭐ Review link for this property</h3>
+              <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 12px;">For a customer who has lost their QR code. They get a branded page to leave their review, and it lands in Customer Feedback like any other.</p>
+              <div class="invite-actions">
+                <button type="button" class="btn btn-primary" id="reviewShare">📤 Share link</button>
+                <a class="btn invite-wa" id="reviewWhatsApp" target="_blank" rel="noopener">WhatsApp</a>
+                <a class="btn btn-outline" id="reviewSms" target="_blank" rel="noopener">Text message</a>
+                <a class="btn btn-outline" id="reviewEmail">✉️ Email</a>
+                <button type="button" class="btn btn-outline" id="reviewCopy">📋 Copy message</button>
+              </div>
+              <input type="text" id="reviewLink" class="form-control" readonly style="font-size: 0.85rem; margin-top: 12px;">
+            </div>
+
             <div style="margin-bottom: 24px;" class="no-print">
               <label style="font-weight: 600; display: block; margin-bottom: 8px;">Selected Admin Contacts for Printout:</label>
               <div id="adminContactsChecklist" style="display: flex; flex-wrap: wrap; gap: 16px;">

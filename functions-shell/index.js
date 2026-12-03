@@ -18,3 +18,12 @@ exports.feedbackPublic = onRequest({ region: 'us-central1', invoker: 'public' },
     res.status(r.status).set('Content-Type', 'text/html; charset=utf-8').set('Cache-Control', 'private, max-age=60').send(await r.text());
   } catch (e) { res.status(502).send('Something went wrong'); }
 });
+
+/* The per-property review page (/review/<token>), fetched from the real function so the link stays on the gvd-live address. */
+exports.reviewPage = onRequest({ region: 'us-central1', invoker: 'public' }, async (req, res) => {
+  const token = (req.path || '').split('/').filter(Boolean).pop() || '';
+  try {
+    const r = await fetch('https://europe-west2-gvd-hub.cloudfunctions.net/reviewPage/' + encodeURIComponent(decodeURIComponent(token)));
+    res.status(r.status).set('Content-Type', 'text/html; charset=utf-8').set('Cache-Control', 'private, max-age=60').send(await r.text());
+  } catch (e) { res.status(502).send('Something went wrong'); }
+});

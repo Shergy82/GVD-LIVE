@@ -58,6 +58,13 @@
         }
       },
       {
+        "source": "/review/**",
+        "function": {
+          "functionId": "reviewPage",
+          "region": "europe-west2"
+        }
+      },
+      {
         "source": "/r/**",
         "function": {
           "functionId": "feedbackPublic",
