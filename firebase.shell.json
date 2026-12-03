@@ -57,6 +57,13 @@
         }
       },
       {
+        "source": "/r/**",
+        "function": {
+          "functionId": "feedbackPublic",
+          "region": "us-central1"
+        }
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }
