@@ -846,8 +846,6 @@ function onUserAuthenticated() {
   };
   document.querySelectorAll('.admin-only').forEach(el => applyRoleVisibility(el, isOwnerOrAdmin));
   document.querySelectorAll('.manager-admin-only').forEach(el => applyRoleVisibility(el, isManagerOrHigher));
-  const diaryNav = document.getElementById('navDiaryBtn');
-  if (diaryNav) diaryNav.style.display = isAdminPlus(currentUser) ? '' : 'none';   // Diary and holidays live in the Hub app, for Admin and above
   document.querySelectorAll('.op-only').forEach(el => {
     el.style.display = (!isManagerOrHigher) ? '' : 'none';
   });
@@ -4896,7 +4894,6 @@ function setupEventListeners() {
       document.getElementById('appHeader').classList.remove('menu-open');
       if (btn.dataset.help) { window.open('https://gvd-hub.web.app/help/operative/', '_blank', 'noopener'); return; }   // the how-to guide
       if (btn.dataset.invite) { openInviteModal(); return; }
-      if (btn.dataset.holidays) { openHolidaysApp('#/diary'); return; }
       if (!btn.dataset.target) return;
       activeSiteId = null;
       showView(btn.dataset.target);
@@ -6215,16 +6212,6 @@ function leaveClashMessage(userId, hits) {   // hits: [{date, rec}]
   const rec = hits[0].rec;
   const days = hits.length > 1 ? `\n\nDays affected: ${hits.map(h => formatUKDate(h.date)).join(', ')}` : '';
   return `NOT SAVED: ${name} is ${leaveWhy(rec)}${rec.reason ? ' (' + rec.reason + ')' : ''}, so cannot be booked then.${days}\n\nPick another person or date. If this is wrong, an Admin can change it in GVD Hub > Holidays / Calendar.`;
-}
-
-function isAdminPlus(user) {   // Owner or Admin (not Manager): who may use Holidays / Calendar
-  return !!user && (user.role === 'Owner' || user.role === 'Admin' || user.email === 'phil@gvdcontracts.com');
-}
-
-// Opens Holidays / Calendar: inside the Hub, ask it to switch to that app; on its own, go to the Hub (which signs in and opens it)
-function openHolidaysApp(hash) {
-  if (window.parent !== window) { window.parent.postMessage({ type: 'gvd-open-app', app: 'holidays', hash: hash || '#/diary' }, 'https://gvd-hub.web.app'); return; }
-  window.open('https://gvd-hub.web.app/#holidays', '_blank', 'noopener');
 }
 
 
