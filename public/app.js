@@ -1922,7 +1922,7 @@ function renderPlannerView() {
   const dock = document.getElementById('activeOperativesDock');
   const activeStaff = getAssignableOperatives();
 
-  dock.innerHTML = `<div class="op-chip drying-chip" draggable="true" data-drying="1" style="border-left: 6px solid #f59e0b;">⏳ Drying Day</div>` + activeStaff.map(op => `
+  dock.innerHTML = `<div class="op-chip drying-chip" draggable="true" data-drying="1" style="border-left: 6px solid #f59e0b;">⏳ Drying Day</div><div class="op-chip drying-chip" draggable="true" data-drying="third_party" style="border-left: 6px solid #64748b;">🏗️ Work by 3rd Party</div>` + activeStaff.map(op => `
     <div class="op-chip" draggable="true" data-op-id="${op.id}" data-op-name="${op.full_name}" style="border-left: 6px solid ${userColor(op)};">
       👤 ${op.full_name}${op.role && op.role !== 'Operative' ? ` (${op.role})` : ''}
     </div>
@@ -1930,7 +1930,7 @@ function renderPlannerView() {
 
   dock.querySelectorAll('.op-chip').forEach(chip => {
     chip.addEventListener('dragstart', (e) => {
-      e.dataTransfer.setData('type', chip.dataset.drying ? 'NEW_DRYING_DAY' : 'NEW_OPERATIVE');
+      e.dataTransfer.setData('type', chip.dataset.drying === 'third_party' ? 'NEW_THIRD_PARTY' : chip.dataset.drying ? 'NEW_DRYING_DAY' : 'NEW_OPERATIVE');
       e.dataTransfer.setData('opId', chip.dataset.opId || '');
       chip.classList.add('dragging');
     });
@@ -2077,6 +2077,8 @@ function setupPlannerTableDragAndDrop() {
 
       if (type === 'NEW_DRYING_DAY') {
         await createDryingDay(targetSiteId, targetDate);
+      } else if (type === 'NEW_THIRD_PARTY') {
+        await createDryingDay(targetSiteId, targetDate, 'third_party');
       } else if (type === 'NEW_OPERATIVE') {
         const opId = e.dataTransfer.getData('opId');
         openCreateShiftModal(targetSiteId, opId, targetDate);
@@ -2098,7 +2100,7 @@ function openShiftDropChoice(shift, siteId, date) {
   const fromSite = allSites.find(x => parseInt(x.id) === parseInt(shift.site_id));
   const toSite = allSites.find(x => parseInt(x.id) === parseInt(siteId));
   const op = allUsers.find(u => String(u.id) === String(shift.operative_id));
-  const who = shift.is_drying_day ? '⏳ Drying Day' : (op ? op.full_name : 'Operative');
+  const who = shift.is_drying_day ? blockLabel(shift) : (op ? op.full_name : 'Operative');
   document.getElementById('shiftDropSummary').innerHTML =
     `<strong>${diaryEsc(who)}</strong>${shift.task && !shift.is_drying_day ? ' - ' + diaryEsc(shift.task) : ''}<br>` +
     `From: ${diaryEsc(fromSite ? fromSite.address : 'site')}, ${diaryEsc(formatUKDate(shift.shift_date))}<br>` +
@@ -2148,25 +2150,30 @@ async function applyShiftDrop(mode) {
         showGreenToast(`⚡ Shift ${verb} - Operative Notified!`);
       }
     } else {
-      showGreenToast(target.is_drying_day ? `⏳ Drying Day ${verb}` : `Shift ${verb}`);
+      showGreenToast(target.is_drying_day ? `${blockLabel(target)} ${verb}` : `Shift ${verb}`);
     }
   }, [{ id: saved.id, data: saved }]);
 }
 
+/* A "block" on the planner that has no operative: a Drying Day, or Work by 3rd Party (someone else is on site). Both are stored as is_drying_day
+   (so every report, finance and notification rule that skips drying days skips these too) with block_kind telling them apart. */
+const isThirdParty = s => !!s && s.block_kind === 'third_party';
+const blockLabel = s => isThirdParty(s) ? '🏗️ Work by 3rd Party' : '⏳ Drying Day';
+
 function dryingCardHtml(s) {
-  return `<div class="shift-card drying-card" draggable="true" data-shift-id="${s.id}">
-    <div class="shift-op-name">⏳ Drying Day</div>
+  return `<div class="shift-card drying-card${isThirdParty(s) ? ' third-party-card' : ''}" draggable="true" data-shift-id="${s.id}">
+    <div class="shift-op-name">${blockLabel(s)}</div>
     <div class="shift-card-actions no-print">
       <button class="btn btn-outline btn-sm remove-drying-btn" data-shift-id="${s.id}" style="padding: 2px 6px; font-size: 0.7rem;">Remove</button>
     </div>
   </div>`;
 }
 
-async function createDryingDay(siteId, dateStr) {
+async function createDryingDay(siteId, dateStr, kind) {
   const id = newShiftId();
   const shift = {
     id, site_id: siteId, operative_id: null, shift_date: dateStr,
-    task: '⏳ Drying Day', shift_period: 'all_day', is_drying_day: true,
+    task: kind === 'third_party' ? '🏗️ Work by 3rd Party' : '⏳ Drying Day', shift_period: 'all_day', is_drying_day: true, block_kind: kind === 'third_party' ? 'third_party' : '',
     seen_at: null, draft_pending: false, created_at: new Date().toISOString()
   };
   allShifts.push(shift);
@@ -2175,11 +2182,12 @@ async function createDryingDay(siteId, dateStr) {
   deduplicateShifts();
   saveLocalStorageData();
   renderActiveView();
-  trackWrite(write, 'drying day', () => showGreenToast('⏳ Drying Day added'), [{ id, data: saved }]);
+  trackWrite(write, kind === 'third_party' ? '3rd party work' : 'drying day', () => showGreenToast(blockLabel(shift) + ' added'), [{ id, data: saved }]);
 }
 
 async function removeDryingDay(shiftId) {
-  if (!confirm('Remove this drying day?')) return;
+  const blk = allShifts.find(x => parseInt(x.id) === parseInt(shiftId));
+  if (!confirm(isThirdParty(blk) ? 'Remove this 3rd party work?' : 'Remove this drying day?')) return;
   const write = db ? liveWrite(() => db.collection('shifts').doc(String(shiftId)).delete()) : Promise.resolve();
   allShifts = allShifts.filter(x => parseInt(x.id) !== parseInt(shiftId));
   saveLocalStorageData();
@@ -2951,7 +2959,7 @@ async function downloadJobReport(site, btn) {
         body: siteShifts.map(s => {
           const op = allUsers.find(u => String(u.id) === String(s.operative_id));
           const per = s.is_drying_day ? '-' : (s.shift_period === 'am' ? 'AM' : s.shift_period === 'pm' ? 'PM' : 'All day');
-          return [formatUKDate(s.shift_date), per, s.is_drying_day ? '-' : (op ? op.full_name : 'Unassigned'), (s.is_drying_day ? 'Drying day' : (s.task || '')) + (s.is_finish ? '  [FINISH]' : '')];
+          return [formatUKDate(s.shift_date), per, s.is_drying_day ? '-' : (op ? op.full_name : 'Unassigned'), (s.is_drying_day ? (isThirdParty(s) ? 'Work by 3rd Party' : 'Drying day') : (s.task || '')) + (s.is_finish ? '  [FINISH]' : '')];
         })
       });
       y = doc.lastAutoTable.finalY + 8;
@@ -3119,7 +3127,7 @@ function renderProjectTabContent(site) {
     plannerContainer.innerHTML = siteShifts.map(s => {
       const op = allUsers.find(u => String(u.id) === String(s.operative_id));
       if (s.is_drying_day) {
-        return `<div class="site-card"><div class="site-card-header"><strong>⏳ Drying Day</strong></div><p style="color: var(--primary); font-weight: 600;">📅 ${formatUKDate(s.shift_date)}</p></div>`;
+        return `<div class="site-card"><div class="site-card-header"><strong>${blockLabel(s)}</strong></div><p style="color: var(--primary); font-weight: 600;">📅 ${formatUKDate(s.shift_date)}</p></div>`;
       }
       const seenText = s.seen_at ? `Seen — ${formatUKDateTime(s.seen_at)}` : 'Not seen';
       const seenBadgeHtml = isManagementUser(currentUser) ? `<span class="shift-seen-status ${s.seen_at ? 'seen' : 'not-seen'}">${seenText}</span>` : '';
@@ -3850,7 +3858,7 @@ function renderCustomerSchedule(site) {
     const periodBadge = s.shift_period === 'am' ? 'AM' : (s.shift_period === 'pm' ? 'PM' : 'All Day');
     const dim = done ? 'opacity: 0.8;' : '';
     if (s.is_drying_day) {
-      return `<div class="site-card" style="background-color: #f8fafc; border-color: #e2e8f0; color: #0f172a; ${dim}"><strong style="color: ${done ? '#15803d' : '#2563eb'}; font-size: 1rem;">${done ? '✅' : '📅'} ${formatUKDate(s.shift_date)}</strong><div style="margin-top: 6px; font-weight: 600;">⏳ Drying Day</div></div>`;
+      return `<div class="site-card" style="background-color: #f8fafc; border-color: #e2e8f0; color: #0f172a; ${dim}"><strong style="color: ${done ? '#15803d' : '#2563eb'}; font-size: 1rem;">${done ? '✅' : '📅'} ${formatUKDate(s.shift_date)}</strong><div style="margin-top: 6px; font-weight: 600;">${blockLabel(s)}</div></div>`;
     }
     return `
       <div class="site-card" style="background-color: #f8fafc; border-color: #e2e8f0; color: #0f172a; ${dim}">
@@ -5445,7 +5453,7 @@ async function exportShiftsPDF(operativeOnly = false) {
       return [
         formatUKDate(s.shift_date),
         `${formatSiteId(s.site_id)} - ${site ? site.address : 'Site Address'}`,
-        op ? op.full_name : (s.is_drying_day ? 'Drying Day' : 'Unassigned'),
+        op ? op.full_name : (s.is_drying_day ? blockLabel(s).replace(/^\S+\s/, '') : 'Unassigned'),
         periodBadge,
         s.task || 'General Works',
         seenStr
