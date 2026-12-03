@@ -381,6 +381,19 @@ exports.customerFeedback = onCall(opts, async (req) => {
   return { ok: true };
 });
 
+// A public link to the customer reviews (no sign-in), made by management from the Feedback page. It shows what the Feedback page was
+// showing (all / positive / ... and one property if chosen) but never contact details, addresses or any remove buttons.
+exports.createFeedbackShare = onCall(opts, async (req) => {
+  const a = requireMgmt(req);
+  const d = req.data || {};
+  const filter = ['all', 'pos', 'neu', 'neg'].includes(d.filter) ? d.filter : 'all';
+  const token = crypto.randomBytes(18).toString('base64url');
+  await db().collection('feedback_shares').doc(token).set({
+    filter, site_id: str(d.site_id, 80), created_by: str(a.uid, 80), created_at: new Date().toISOString(), revoked: false
+  });
+  return { token };
+});
+
 // ---------------------------------------------------------------------------
 // getFinanceSummary(): for GVD Logic. Needs a signed-in management user (Logic signs in with the same login function).
 // ---------------------------------------------------------------------------

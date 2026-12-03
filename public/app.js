@@ -4360,6 +4360,7 @@ function setupFeedbackListeners() {
     const del = e.target.closest('[data-fb-delete]');
     if (del) deleteFeedback(del.dataset.fbDelete);
   });
+  document.getElementById('fbShareBtn').addEventListener('click', shareFeedback);
   document.getElementById('fbSearch').addEventListener('input', renderFeedbackList);
   document.getElementById('fbSite').addEventListener('change', renderFeedbackList);
 }
@@ -4437,6 +4438,24 @@ function renderFeedbackList() {
         </div>
       </div>`;
   }).join('');
+}
+
+// Makes a public link to the reviews as filtered on screen (no contact details, no remove buttons) and shares or copies it
+async function shareFeedback() {
+  const btn = document.getElementById('fbShareBtn');
+  if (!btn || !isManagementUser(currentUser)) return;
+  btn.disabled = true;
+  try {
+    const { token } = await callFn('createFeedbackShare', { filter: fbFilter, site_id: (document.getElementById('fbSite') || {}).value || '' });
+    const url = `${location.origin}/r/${token}`;
+    if (navigator.share) {
+      try { await navigator.share({ title: 'Customer reviews | GVD Contracts', url }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    try { await navigator.clipboard.writeText(url); showGreenToast('Link copied. Paste it into your email or message.'); }
+    catch (e) { window.prompt('Copy this link to share the reviews:', url); }
+  } catch (e) {
+    alert(e.message || 'Could not make the link. Please try again.');
+  } finally { btn.disabled = false; }
 }
 
 async function deleteFeedback(id) {
