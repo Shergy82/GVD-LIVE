@@ -3378,6 +3378,27 @@ function openPhotoLightbox(photo) {
     const customerUrl = `https://gvd-live.web.app/?customer=${site.customer_token}`;
     document.getElementById('qrCodeContainer').innerHTML = generateQRCodeSVG(customerUrl);
 
+    // Per-property review link (for a customer who has lost the QR code)
+    {
+      const url = `https://gvd-live.web.app/review/${site.customer_token}`;
+      const msg = `Hello, thank you for choosing GVD Contracts for the work at ${site.address}. We would really appreciate your feedback. It only takes a minute: ${url}`;
+      document.getElementById('reviewLink').value = url;
+      document.getElementById('reviewWhatsApp').href = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+      document.getElementById('reviewSms').href = `sms:?&body=${encodeURIComponent(msg)}`;
+      document.getElementById('reviewEmail').href = `mailto:?subject=${encodeURIComponent('How did we do? Your feedback for GVD Contracts')}&body=${encodeURIComponent(msg)}`;
+      const sh = document.getElementById('reviewShare');
+      sh.style.display = navigator.share ? '' : 'none';
+      const copy = async () => {
+        try { await navigator.clipboard.writeText(msg); showGreenToast('📋 Message copied'); }
+        catch (e) { const box = document.getElementById('reviewLink'); box.focus(); box.select(); showGreenToast('Press and hold the link to copy it'); }
+      };
+      document.getElementById('reviewCopy').onclick = copy;
+      sh.onclick = async () => {
+        try { await navigator.share({ title: 'Review GVD Contracts', text: msg, url }); }
+        catch (e) { if (e.name !== 'AbortError') copy(); }
+      };
+    }
+
     const printContactsGrid = document.getElementById('printContactsGrid');
     const selectedContacts = activeAdmins.filter(a => contactIds.map(String).includes(String(a.id)));
     if (selectedContacts.length === 0) {

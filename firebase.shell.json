@@ -57,6 +57,13 @@
         }
       },
       {
+        "source": "/review/**",
+        "function": {
+          "functionId": "reviewPage",
+          "region": "us-central1"
+        }
+      },
+      {
         "source": "/r/**",
         "function": {
           "functionId": "feedbackPublic",
