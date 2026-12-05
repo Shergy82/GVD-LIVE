@@ -2318,7 +2318,7 @@ const SHIFT_GRACE_DAYS = 3; // operatives keep access to a job (e.g. to attach p
 // "Today" screen helpers: a nudge when last week's invoice has not been sent, and a look at tomorrow
 function invoiceBannerHtml() {
   try {
-    if (!currentUser || typeof miLastSunday !== 'function' || (typeof isDirectPay === 'function' && isDirectPay(currentUser.id))) return '';
+    if (!currentUser || typeof miLastSunday !== 'function' || (typeof myInvLoaded !== 'undefined' && !myInvLoaded) || (typeof isDirectPay === 'function' && isDirectPay(currentUser.id))) return '';
     const wk = miLastSunday();
     const lines = miPlannerLines(currentUser.id, wk);
     if (!lines.length) return '';

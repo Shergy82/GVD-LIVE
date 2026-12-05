@@ -13,6 +13,8 @@ let myInvUnsubs = [];
 let myInvWeekEnd = null;     // Sunday of the week being invoiced
 let myInvDraft = null;
 let myInvProfileOpen = false;
+let myInvLoaded = false;     // true once the person's submitted invoices have arrived from the server (until then we do not know what is already sent)
+let myInvLoadTimer = null;
 
 const miR2 = n => Math.round((parseFloat(n) || 0) * 100) / 100;
 const miDate = iso => { const p = String(iso || '').split('-'); return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : ''; };
@@ -33,14 +35,19 @@ function startMyInvoiceSync() {
     }, onErr)));
   }
   const q = isManagementUser(currentUser) ? db.collection('operative_invoices') : db.collection('operative_invoices').where('user_id', '==', me);
+  // never offer to send an invoice before we know whether it has already been sent: wait for the server's answer (or 6 seconds)
+  clearTimeout(myInvLoadTimer);
+  myInvLoadTimer = setTimeout(() => { if (!myInvLoaded) { myInvLoaded = true; if (typeof renderSoon === 'function') renderSoon(); } }, 6000);
   if (q) myInvUnsubs.push(listenWithRetry('operative_invoices', onErr => q.onSnapshot(snap => {
     operativeInvoices = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+    if (!(snap.metadata && snap.metadata.fromCache && snap.empty)) myInvLoaded = true;
+    if (typeof renderSoon === 'function') renderSoon();
     if (!isTypingIn('myInvoiceBody')) renderMyInvoiceView();
     renderInvoiceInbox();
     if (typeof renderLabourCheck === 'function' && document.getElementById('view-invoices').style.display !== 'none') renderLabourCheck();
   }, onErr)));
 }
-function stopMyInvoiceSync() { myInvUnsubs.forEach(u => u()); myInvUnsubs = []; operativeInvoices = []; myInvProfile = null; }
+function stopMyInvoiceSync() { myInvUnsubs.forEach(u => u()); myInvUnsubs = []; operativeInvoices = []; myInvProfile = null; myInvLoaded = false; clearTimeout(myInvLoadTimer); }
 
 function miProfileComplete(p) {
   return !!(p && String(p.account_name || '').trim() && /^\d{6}$/.test(String(p.sort_code || '').replace(/\D/g, '')) && /^\d{8}$/.test(String(p.account_no || '').replace(/\D/g, '')));
@@ -122,7 +129,9 @@ function renderMyInvoiceView() {
       <button type="button" class="btn btn-secondary btn-sm" id="miNext">→</button>
       <button type="button" class="btn btn-outline btn-sm" id="miThisWeek">Last week</button>
     </div>`;
-  if (existing) {
+  if (!myInvLoaded) {
+    html += `<p style="color: var(--text-muted);">⏳ Checking your invoices...</p>`;
+  } else if (existing) {
     html += `<div>${miChipHtml(existing.status)} <strong>${esc(existing.invoice_no)}</strong> · ${money(existing.gross)} (net ${money(existing.net)})${existing.cis_applied ? ` · CIS ${existing.cis_rate}% -${money(existing.cis)} · <strong>payable ${money(existing.payable)}</strong>` : ''}</div>
       <table class="rep-table" style="margin-top: 8px;"><thead><tr><th>Job</th><th>Days</th><th style="text-align:right;">Amount</th></tr></thead><tbody>${existing.lines.map(l => `<tr><td style="white-space: normal;">${esc(l.address)}</td><td>${l.days}</td><td style="text-align: right;">${money(l.net)}</td></tr>`).join('')}${(existing.expenses || []).map(x => `<tr><td style="white-space: normal;">⛽ ${esc(x.type)}${x.description ? ' - ' + esc(x.description) : ''}<div style="font-size: 0.72rem; color: var(--text-muted);">${esc(x.address || '')}</div></td><td></td><td style="text-align: right;">${money(x.net)}</td></tr>`).join('')}</tbody></table>
       <div style="margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap;"><button type="button" class="btn btn-outline btn-sm mi-pdf" data-id="${esc(existing.id)}">📄 Download PDF</button>${existing.status === 'submitted' ? `<button type="button" class="btn btn-danger btn-sm mi-withdraw" data-id="${esc(existing.id)}">Withdraw to change it</button>` : ''}</div>`;
