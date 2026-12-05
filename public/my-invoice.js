@@ -31,6 +31,7 @@ function startMyInvoiceSync() {
   {
     myInvUnsubs.push(listenWithRetry('invoice_profiles', onErr => db.collection('invoice_profiles').doc(me).onSnapshot(doc => {
       myInvProfile = doc.exists ? doc.data() : null;
+      miUpdateEntry();
       if (!isTypingIn('myInvoiceBody')) renderMyInvoiceView();
     }, onErr)));
   }
@@ -41,13 +42,23 @@ function startMyInvoiceSync() {
   if (q) myInvUnsubs.push(listenWithRetry('operative_invoices', onErr => q.onSnapshot(snap => {
     operativeInvoices = snap.docs.map(d => ({ ...d.data(), id: d.id }));
     if (!(snap.metadata && snap.metadata.fromCache && snap.empty)) myInvLoaded = true;
+    miUpdateEntry();
     if (typeof renderSoon === 'function') renderSoon();
     if (!isTypingIn('myInvoiceBody')) renderMyInvoiceView();
     renderInvoiceInbox();
     if (typeof renderLabourCheck === 'function' && document.getElementById('view-invoices').style.display !== 'none') renderLabourCheck();
   }, onErr)));
 }
-function stopMyInvoiceSync() { myInvUnsubs.forEach(u => u()); myInvUnsubs = []; operativeInvoices = []; myInvProfile = null; myInvLoaded = false; clearTimeout(myInvLoadTimer); }
+// A permanent "My invoice" button on Today's Work for anyone who invoices through the app (has saved invoice details or has sent one),
+// so it is always there and not only when last week's invoice is still to send.
+function miUpdateEntry() {
+  const b = document.getElementById('btnMyInvoice');
+  if (!b || !currentUser) return;
+  const uses = !!myInvProfile || operativeInvoices.some(i => String(i.user_id) === String(currentUser.id));
+  b.style.display = uses ? '' : 'none';
+  if (!b.dataset.bound) { b.dataset.bound = '1'; b.addEventListener('click', () => showView('view-my-invoice')); }
+}
+function stopMyInvoiceSync() { myInvUnsubs.forEach(u => u()); myInvUnsubs = []; operativeInvoices = []; myInvProfile = null; myInvLoaded = false; clearTimeout(myInvLoadTimer); miUpdateEntry(); }
 
 function miProfileComplete(p) {
   return !!(p && String(p.account_name || '').trim() && /^\d{6}$/.test(String(p.sort_code || '').replace(/\D/g, '')) && /^\d{8}$/.test(String(p.account_no || '').replace(/\D/g, '')));
