@@ -345,7 +345,21 @@ exports.customerView = onCall(opts, async (req) => {
   };
 });
 
-exports.customerFeedback = onCall(opts, async (req) => {
+// A thank-you to the customer who has just left a review. At most one a day to any address, and a failure never loses the review.
+async function sendThankYou(to, name, rating) {
+  try {
+    const mark = db().collection('rate_limits').doc('fbmail_' + sha256(to.toLowerCase()));
+    const last = (await mark.get()).data();
+    if (last && Date.now() - last.at < 24 * 3600 * 1000) return;
+    await mark.set({ at: Date.now() });
+    const company = ((await db().collection('settings').doc('app').get()).data() || {}).company || {};
+    const user = GMAIL_USER.value().trim();
+    const t = require('nodemailer').createTransport({ host: 'smtp.gmail.com', port: 465, secure: true, auth: { user, pass: GMAIL_APP_PASSWORD.value().replace(/\s+/g, '') } });
+    await t.sendMail({ from: `GVD Contracts <${user}>`, replyTo: str(company.email, 120) || undefined, to, ...require('./thankYou').thankYouEmail({ name, rating, company }) });
+  } catch (err) { console.error('Review thank-you email failed:', err.message); }
+}
+
+exports.customerFeedback = onCall({ ...opts, secrets: [GMAIL_USER, GMAIL_APP_PASSWORD] }, async (req) => {
   const d = req.data || {};
   const site = await siteForToken(d.token);
   if (!site) throw new HttpsError('not-found', 'Invalid or expired customer schedule link.');
@@ -379,6 +393,7 @@ exports.customerFeedback = onCall(opts, async (req) => {
     source: 'customer_qr',
     created_at: new Date().toISOString()
   });
+  if (customer_email) await sendThankYou(customer_email, customer_name, rating);
   return { ok: true };
 });
 

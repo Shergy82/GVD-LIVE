@@ -4303,7 +4303,7 @@ function drawCustomerFeedbackForm(site, card) {
     <div class="fb-grid">
       <label class="fb-field">Your name *<input type="text" id="fbName" maxlength="80" autocomplete="name"></label>
       <label class="fb-field">Property address *<input type="text" id="fbAddress" maxlength="200" autocomplete="street-address" value="${diaryEsc(site.address)}"></label>
-      <label class="fb-field">Email (optional)<input type="email" id="fbEmail" maxlength="120" autocomplete="email"></label>
+      <label class="fb-field">Email (optional, for our thank you)<input type="email" id="fbEmail" maxlength="120" autocomplete="email"></label>
       <label class="fb-field">Phone (optional)<input type="tel" id="fbPhone" maxlength="30" autocomplete="tel"></label>
       <label class="fb-field wide">Your feedback *<textarea id="fbComment" rows="5" maxlength="2000" placeholder="Tell us what went well, or what we could do better..."></textarea></label>
     </div>
