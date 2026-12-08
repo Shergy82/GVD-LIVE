@@ -68,24 +68,22 @@ function rpDraw(canvas, quotes, total, footer, logo) {
 
 function openReviewPoster() {
   if (!isManagementUser(currentUser)) return;
-  const five = allFeedback.filter(f => f.rating === 5 && String(f.comment || '').trim());
+  // only customers who ticked the publicity box can be quoted
+  const five = allFeedback.filter(f => f.rating === 5 && f.publicity_ok === true && String(f.comment || '').trim());
   const total = allFeedback.filter(f => f.rating === 5).length;
-  if (!five.length) { alert('There are no 5-star reviews with a comment yet.'); return; }
-  // reviews where the customer agreed to publicity come first
-  five.sort((a, b) => (b.publicity_ok === true) - (a.publicity_ok === true));
+  if (!five.length) { alert('No 5-star review can go on a poster yet. Only customers who tick the publicity box when they review are included.'); return; }
   let footer = ''; try { footer = localStorage.getItem(RP_FOOT) || ''; } catch (e) { /* private window */ }
   document.getElementById('modalPoster')?.remove();
   const m = document.createElement('div');
   m.className = 'modal-overlay active'; m.id = 'modalPoster';
   m.innerHTML = `<div class="modal-card rp-card">
     <div class="modal-header"><h3>Social media poster</h3><button type="button" class="close-btn" aria-label="Close">&times;</button></div>
-    <p class="rp-note">Names and addresses are never put on the poster. Choose up to ${RP_MAX} reviews, and take out anything in the words that could identify a person (including names of your own team, unless they are happy).</p>
+    <p class="rp-note">Only customers who ticked the publicity box are listed, and their names and addresses are never put on the poster. Choose up to ${RP_MAX} reviews, and take out anything in the words that could identify a person (including names of your own team, unless they are happy).</p>
     <div class="rp-cols">
       <div>
         <div class="rp-list">${five.map((f, i) => {
           const text = rpScrub(f.comment), hit = rpMentions(f, text);
           return `<div class="rp-item"><label><input type="checkbox" data-rp="${i}" ${i < 3 ? 'checked' : ''}> <b>${diaryEsc(f.customer_name || 'Customer')}</b> <small>${fbDate(f.created_at)}</small></label>
-            <span class="rp-tag ${f.publicity_ok === true ? 'yes' : ''}">${f.publicity_ok === true ? 'Agreed to publicity' : 'Not asked about publicity'}</span>
             ${hit.length ? `<span class="rp-tag warn">Check: mentions ${diaryEsc(hit.join(', '))}</span>` : ''}
             <textarea class="form-control" data-rp-text="${i}" rows="3">${diaryEsc(text)}</textarea></div>`;
         }).join('')}</div>

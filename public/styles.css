@@ -1868,7 +1868,7 @@ body.finance-in-logic #navFinanceBtn, body.finance-in-logic #tabFinanceBtn { dis
 .rp-list{max-height:52vh;overflow:auto;display:flex;flex-direction:column;gap:12px}
 .rp-item textarea{width:100%;margin-top:6px}
 .rp-tag{display:inline-block;font-size:.72rem;padding:2px 8px;border-radius:20px;background:#e2e8f0;color:#334155;margin:4px 6px 0 0}
-.rp-tag.yes{background:#dcfce7;color:#166534}.rp-tag.warn{background:#fef3c7;color:#92400e}
+.rp-tag.warn{background:#fef3c7;color:#92400e}
 .rp-foot{display:block;margin-top:12px;font-size:.85rem}
 #rpCanvas{width:100%;height:auto;border-radius:12px;box-shadow:0 2px 10px rgba(0,0,0,.25)}
 .rp-actions{display:flex;gap:10px;margin-top:10px;flex-wrap:wrap}
