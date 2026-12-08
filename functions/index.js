@@ -144,16 +144,16 @@ exports.siteFile = onRequest({ region: ['europe-west2', 'us-central1'], memory: 
   }
 });
 
-// Public customer-reviews page (/r/<token>), made from the Share feedback button. Names are shortened (first name + initial) and no
-// address, email or phone is ever shown. Shows the reviews that were on screen when the link was made, and picks up new ones.
+// Public customer-reviews page (/r/<token>), made from the Share feedback button. No name, address, email or phone is ever shown, and any
+// of those typed into a comment are stripped. Shows the reviews that were on screen when the link was made, and picks up new ones.
+const scrubH = t => String(t || '').replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, '…').replace(/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/gi, '…').replace(/(?:\+44\s?|\b0)(?:\d[\s-]?){9,10}\b/g, '…');
 const escH = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const shortName = n => { const p = String(n || '').trim().split(/\s+/).filter(Boolean); const up = w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase(); return p.length ? (p.length > 1 ? `${up(p[0])} ${p[p.length - 1].charAt(0).toUpperCase()}.` : up(p[0])) : 'Customer'; };
 const starsH = n => `<span class="st" aria-label="${n} out of 5">${'★'.repeat(n)}<i>${'★'.repeat(5 - n)}</i></span>`;
 function reviewsPage(list) {
   const total = list.length, avg = total ? list.reduce((t, f) => t + (f.rating || 0), 0) / total : 0;
   const cnt = n => list.filter(f => f.rating === n).length, pos = list.filter(f => f.rating >= 4).length;
   const fmt = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/London' }); };
-  const cards = list.map(f => `<article class="c"><div class="top">${starsH(f.rating || 0)}<span class="dt">${escH(fmt(f.created_at))}</span></div><p class="q">${escH(f.comment)}</p><div class="by">${escH(shortName(f.customer_name))}</div></article>`).join('');
+  const cards = list.map(f => `<article class="c"><div class="top">${starsH(f.rating || 0)}<span class="dt">${escH(fmt(f.created_at))}</span></div><p class="q">${escH(scrubH(f.comment))}</p><div class="by">GVD customer</div></article>`).join('');
   const bars = [5, 4, 3, 2, 1].map(n => `<div class="br"><span>${n} ★</span><div class="tr"><div class="fl" style="width:${total ? (cnt(n) / total) * 100 : 0}%"></div></div><span>${cnt(n)}</span></div>`).join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Customer reviews | GVD Contracts</title><style>
 *{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#f4f6f9;color:#1e293b}
@@ -210,6 +210,7 @@ function reviewPage(site) {
 <label for="ph">Phone (optional)</label><input type="tel" id="ph" maxlength="30" autocomplete="tel">
 <label for="cm">Your feedback *</label><textarea id="cm" maxlength="2000" placeholder="Tell us what went well, or what we could do better..."></textarea>
 <label class="cons"><input type="checkbox" id="co"><span>I am happy for my name, address and comments to be recorded with this feedback and shared with the GVD team.</span></label>
+<label class="cons"><input type="checkbox" id="pu"><span>You may also share my rating and comment (never my name, address or contact details) in GVD Contracts publicity, such as social media. (Optional)</span></label>
 <input type="text" id="hp" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
 <div class="err" id="err" role="alert"></div><button type="button" class="go" id="go">Send feedback</button></div>
 <footer>GVD Contracts</footer></div>
@@ -222,7 +223,7 @@ if(!r)return e('Please tap a star to rate us.');if(!v('nm'))return e('Please ent
 if(v('em')&&!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(v('em')))return e('That email address does not look right.');if(!$('co').checked)return e('Please tick the box to confirm you are happy for us to record your feedback.');
 if(Date.now()-t0<4000)return e('Please take a moment to check your answers, then press Send again.');
 var b=$('go');b.disabled=true;b.textContent='Sending...';
-fetch('https://europe-west2-gvd-hub.cloudfunctions.net/customerFeedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:{token:T,rating:r,comment:v('cm').slice(0,2000),customer_name:v('nm').slice(0,80),customer_address:v('ad').slice(0,200),customer_email:v('em').slice(0,120),customer_phone:v('ph').slice(0,30),consent:true}})})
+fetch('https://europe-west2-gvd-hub.cloudfunctions.net/customerFeedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:{token:T,rating:r,comment:v('cm').slice(0,2000),customer_name:v('nm').slice(0,80),customer_address:v('ad').slice(0,200),customer_email:v('em').slice(0,120),customer_phone:v('ph').slice(0,30),consent:true,publicity_ok:$('pu').checked}})})
 .then(function(x){return x.json()}).then(function(j){if(j.error)throw j.error;$('card').innerHTML='<div class="ok"><div class="tick">✓</div><h1>Thank you, '+v0(j)+'!</h1><p class="sub">Your feedback has been sent to the team. We really appreciate you taking the time.</p></div>'})
 .catch(function(x){b.disabled=false;b.textContent='Send feedback';e(x&&x.status==='RESOURCE_EXHAUSTED'?'Your feedback has just been sent. Thank you!':'Sorry, that did not send. Please check your connection and try again.')});
 function v0(){return (document.getElementById('nm')?document.getElementById('nm').value.trim():'').replace(/[<>&"']/g,'')||'again'}};
