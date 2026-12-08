@@ -206,7 +206,7 @@ function reviewPage(site) {
 <div class="lab" id="lab">Tap a star to rate us</div>
 <label for="nm">Your name *</label><input type="text" id="nm" maxlength="80" autocomplete="name">
 <label for="ad">Property address *</label><input type="text" id="ad" maxlength="200" value="${addr}">
-<label for="em">Email (optional)</label><input type="email" id="em" maxlength="120" autocomplete="email">
+<label for="em">Email (optional, for our thank you)</label><input type="email" id="em" maxlength="120" autocomplete="email">
 <label for="ph">Phone (optional)</label><input type="tel" id="ph" maxlength="30" autocomplete="tel">
 <label for="cm">Your feedback *</label><textarea id="cm" maxlength="2000" placeholder="Tell us what went well, or what we could do better..."></textarea>
 <label class="cons"><input type="checkbox" id="co"><span>I am happy for my name, address and comments to be recorded with this feedback and shared with the GVD team.</span></label>
