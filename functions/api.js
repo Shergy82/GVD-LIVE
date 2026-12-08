@@ -375,6 +375,7 @@ exports.customerFeedback = onCall(opts, async (req) => {
     sentiment: rating >= 4 ? 'pos' : rating === 3 ? 'neu' : 'neg',
     comment, customer_name, customer_address, customer_email, customer_phone,
     consent: true,
+    publicity_ok: d.publicity_ok === true,
     source: 'customer_qr',
     created_at: new Date().toISOString()
   });

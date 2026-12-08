@@ -4308,6 +4308,7 @@ function drawCustomerFeedbackForm(site, card) {
       <label class="fb-field wide">Your feedback *<textarea id="fbComment" rows="5" maxlength="2000" placeholder="Tell us what went well, or what we could do better..."></textarea></label>
     </div>
     <label class="fb-consent"><input type="checkbox" id="fbConsent"> <span>I am happy for my name, address and comments to be recorded with this feedback and shared with the GVD team.</span></label>
+    <label class="fb-consent"><input type="checkbox" id="fbPublicity"> <span>You may also share my rating and comment (never my name, address or contact details) in GVD Contracts publicity, such as social media. (Optional)</span></label>
     <input type="text" id="fbWebsite" class="fb-hp" tabindex="-1" autocomplete="off" aria-hidden="true">
     <div class="fb-error" id="fbError" role="alert"></div>
     <button type="button" class="fb-submit" id="fbSubmit">Send feedback</button>`;
@@ -4353,7 +4354,8 @@ function drawCustomerFeedbackForm(site, card) {
         customer_address: val('fbAddress').slice(0, 200),
         customer_email: val('fbEmail').slice(0, 120),
         customer_phone: val('fbPhone').slice(0, 30),
-        consent: true
+        consent: true,
+        publicity_ok: card.querySelector('#fbPublicity').checked
       });
       localStorage.setItem('gvd_fb_last', String(Date.now()));
       card.innerHTML = `
