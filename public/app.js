@@ -4448,7 +4448,7 @@ function renderFeedbackList() {
     return `
       <div class="fb-card ${kind}">
         <div class="fb-card-top">
-          <div>${fbStars(f.rating || 0)} <span class="fb-tag ${kind}" style="margin-left: 8px;">${tag}</span></div>
+          <div>${fbStars(f.rating || 0)} <span class="fb-tag ${kind}" style="margin-left: 8px;">${tag}</span>${mgmt ? `<span class="fb-tag" style="margin-left: 8px;">${f.publicity_ok === true ? '✓ OK to share' : 'Private: not for sharing'}</span>` : ''}</div>
           <span class="fb-date">${fbDate(f.created_at)}</span>
         </div>
         <div class="fb-quote">${diaryEsc(f.comment)}</div>
@@ -4467,6 +4467,7 @@ function renderFeedbackList() {
 async function shareFeedback() {
   const btn = document.getElementById('fbShareBtn');
   if (!btn || !isManagementUser(currentUser)) return;
+  if (!fbFiltered().some(f => f.publicity_ok === true)) { alert('None of these reviews can be shared yet. Only customers who tick the publicity box when they review are included.'); return; }
   btn.disabled = true;
   try {
     const { token } = await callFn('createFeedbackShare', { filter: fbFilter, site_id: (document.getElementById('fbSite') || {}).value || '' });

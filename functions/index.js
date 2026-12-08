@@ -145,7 +145,7 @@ exports.siteFile = onRequest({ region: ['europe-west2', 'us-central1'], memory: 
 });
 
 // Public customer-reviews page (/r/<token>), made from the Share feedback button. No name, address, email or phone is ever shown, and any
-// of those typed into a comment are stripped. Shows the reviews that were on screen when the link was made, and picks up new ones.
+// of those typed into a comment are stripped. Only reviews whose customer ticked the publicity box are shown. Follows the filter chosen when the link was made, and picks up new ones.
 const scrubH = t => String(t || '').replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, '…').replace(/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/gi, '…').replace(/(?:\+44\s?|\b0)(?:\d[\s-]?){9,10}\b/g, '…');
 const escH = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const starsH = n => `<span class="st" aria-label="${n} out of 5">${'★'.repeat(n)}<i>${'★'.repeat(5 - n)}</i></span>`;
@@ -180,7 +180,7 @@ exports.feedbackPublic = onRequest({ region: 'europe-west2', invoker: 'public', 
     const { filter, site_id } = sh.data();
     const snap = await db.collection('feedback').get();
     const list = snap.docs.map(d => d.data())
-      .filter(f => (!site_id || String(f.site_id) === String(site_id)) && (filter === 'all' || !filter || (filter === 'pos' ? f.rating >= 4 : filter === 'neu' ? f.rating === 3 : f.rating <= 2)))
+      .filter(f => f.publicity_ok === true && (!site_id || String(f.site_id) === String(site_id)) && (filter === 'all' || !filter || (filter === 'pos' ? f.rating >= 4 : filter === 'neu' ? f.rating === 3 : f.rating <= 2)))
       .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
     res.set('Cache-Control', 'private, max-age=60').set('Content-Type', 'text/html; charset=utf-8').send(reviewsPage(list));
   } catch (e) { console.error('feedbackPublic', e.message); res.status(500).send('Something went wrong'); }
