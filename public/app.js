@@ -865,8 +865,9 @@ function onUserAuthenticated() {
   if (isManagerOrHigher) startFinanceSync();
   if (typeof startMyInvoiceSync === 'function' && true) startMyInvoiceSync();
 
+  const wantView = new URLSearchParams(window.location.search).get('view');   // a planner / labour sheet opened in its own window
   if (isManagerOrHigher) {
-    showView('view-planner');
+    showView(wantView === 'labour-sheet' ? 'view-labour-sheet' : 'view-planner');
   } else {
     showView('view-my-shifts');
   }
@@ -8267,3 +8268,12 @@ function setupFinanceListeners() {
     document.getElementById('finCostAmount').value = '';
   });
 }
+
+
+// Open the planner or labour sheet in a window of its own, so they can sit on two screens
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-newwin]');
+  if (!b) return;
+  const w = window.open(location.pathname + '?view=' + b.dataset.newwin, 'gvd_' + b.dataset.newwin, 'popup=yes,width=1500,height=950');
+  if (w) w.focus();
+});
