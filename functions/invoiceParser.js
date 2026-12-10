@@ -141,7 +141,25 @@ function parseInvoiceText(lines, knownPos) {
   const deliverIdx = lines.findIndex(l => /deliver(y)?\s*to/i.test(l));
   const deliverText = deliverIdx >= 0 ? lines.slice(deliverIdx, deliverIdx + 8).join(' ') : text;
 
-  return { net, vat, gross, netEstimated, totalsAgree, po: po ? po.toUpperCase() : null, invNo: invNo || standaloneNo, date, merchant, deliverText, hasText: text.length > 40 };
+  return { net, vat, gross, netEstimated, totalsAgree, jobRef: findJobRef(text), po: po ? po.toUpperCase() : null, invNo: invNo || standaloneNo, date, merchant, deliverText, hasText: text.length > 40 };
+}
+
+// Our own job reference (GVD-2026-015), even when the supplier's system has dropped the dashes (GVD2026015) or added spaces
+function findJobRef(text) {
+  const m = String(text || '').match(/\bGVD[\s\-–_.]*(20\d{2})[\s\-–_.]*(\d{3,4})\b/i);
+  return m ? `GVD-${m[1]}-${m[2].padStart(3, '0')}` : null;
+}
+const normRef = r => String(r || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+// Match that reference to a job: a Live site first, else an open Logic job that is not in Live yet. Only an exact reference counts.
+function resolveSiteByRef(ref, sites, jobs) {
+  const n = normRef(ref);
+  if (!n) return { site: null, notInLive: false };
+  const site = (sites || []).find(s => !s.is_archived && normRef(s.logic_ref) === n);
+  if (site) return { site, notInLive: false };
+  const job = (jobs || []).find(j => normRef(j.ref) === n && !j.archived && !['cancelled', 'refused'].includes(j.status));
+  if (!job) return { site: null, notInLive: false };
+  const live = job.liveRef && (sites || []).find(s => String(s.id) === String(job.liveRef) && !s.is_archived);
+  return live ? { site: live, notInLive: false } : { site: null, notInLive: true };
 }
 
 function matchSiteByAddress(text, sites) {
@@ -248,4 +266,4 @@ function invPoNumber(invNo, fileId, takenPoNumbers) {
   return `${base}-${String(fileId).replace(/[^A-Za-z0-9]/g, '').slice(-6)}`;
 }
 
-module.exports = { parseInvoiceText, matchSiteByAddress, findInvoiceDate, findInvoiceNumber, splitInvoicePages, resolveSiteByAddress, invPoNumber, merchantsDiffer, pageInvoiceNumber, MULTI_REASON };
+module.exports = { parseInvoiceText, matchSiteByAddress, findInvoiceDate, findInvoiceNumber, splitInvoicePages, resolveSiteByAddress, findJobRef, resolveSiteByRef, invPoNumber, merchantsDiffer, pageInvoiceNumber, MULTI_REASON };

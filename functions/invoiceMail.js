@@ -4,7 +4,7 @@ const { defineSecret } = require('firebase-functions/params');
 const { getFirestore } = require('firebase-admin/firestore');
 const { getStorage } = require('firebase-admin/storage');
 const crypto = require('crypto');
-const { parseInvoiceText, splitInvoicePages, resolveSiteByAddress, invPoNumber, merchantsDiffer } = require('./invoiceParser');
+const { parseInvoiceText, splitInvoicePages, resolveSiteByAddress, resolveSiteByRef, invPoNumber, merchantsDiffer } = require('./invoiceParser');
 const { ocrLines, ocrPages } = require('./invoiceOcr');
 const { pdfFromPages } = require('./invoiceSplit');
 // imapflow / mailparser / pdfjs are loaded only when the function runs, so deploying stays quick
@@ -133,7 +133,13 @@ async function processInvoice({ db, mail, ctx, fileId, filename, content, lines,
   const matchedPo = parsed.po ? ctx.pos.find(p => String(p.po_number).toUpperCase() === parsed.po) : null;
   let site = matchedPo ? ctx.sites.find(s => String(s.id) === String(matchedPo.site_id)) : null;
   let ambiguous = false, notInLive = false;
-  if (!site) {
+  if (!site && parsed.jobRef) {
+    // our own job reference on the invoice (GVD-2026-015, or GVD2026015) is the surest match
+    if (!ctx.jobs) ctx.jobs = (await db.collection('jobs').get()).docs.map(d => ({ docId: d.id, ...d.data() }));
+    const r = resolveSiteByRef(parsed.jobRef, ctx.sites, ctx.jobs);
+    if (r.site) site = r.site; else notInLive = r.notInLive;
+  }
+  if (!site && !notInLive) {
     // more than one open job at this address (e.g. two jobs at one house): never guess, the person picks in Logic Finance
     const r = resolveSiteByAddress(parsed.deliverText, await addressCandidates(db, ctx));
     ambiguous = r.ambiguous; notInLive = r.notInLive;
