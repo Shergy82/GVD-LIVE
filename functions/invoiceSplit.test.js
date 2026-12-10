@@ -94,3 +94,17 @@ test('pdfFromPages makes a PDF of just the chosen pages', async () => {
   for (let i = 1; i <= d.numPages; i++) txt.push((await (await d.getPage(i)).getTextContent()).items.map(x => x.str).join(''));
   assert.deepStrictEqual(txt, ['PAGE-2', 'PAGE-3']);
 });
+
+const { findJobRef, resolveSiteByRef } = require('./invoiceParser');
+test('job reference is found with or without dashes', () => {
+  assert.strictEqual(findJobRef('REFERENCE GVD2026015'), 'GVD-2026-015');
+  assert.strictEqual(findJobRef('Ref: GVD-2026-015'), 'GVD-2026-015');
+  assert.strictEqual(findJobRef('GVD 2026 015'), 'GVD-2026-015');
+  assert.strictEqual(findJobRef('GVDCON account'), null);
+});
+test('job reference picks the exact job, even when two jobs share an address', () => {
+  const sites = [{ id: '92', logic_ref: 'GVD-2026-092' }, { id: '5', logic_ref: 'GVD-2026-015' }];
+  assert.strictEqual(resolveSiteByRef('GVD-2026-015', sites, []).site.id, '5');
+  assert.deepStrictEqual(resolveSiteByRef('GVD-2026-114', sites, [{ ref: 'GVD-2026-114', status: 'wip' }]), { site: null, notInLive: true });
+  assert.deepStrictEqual(resolveSiteByRef('GVD-2026-999', sites, []), { site: null, notInLive: false });
+});
