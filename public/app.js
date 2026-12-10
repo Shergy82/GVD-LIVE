@@ -1923,7 +1923,7 @@ function renderPlannerView() {
   const dock = document.getElementById('activeOperativesDock');
   const activeStaff = getAssignableOperatives();
 
-  dock.innerHTML = `<div class="op-chip drying-chip" draggable="true" data-drying="1" style="border-left: 6px solid #f59e0b;">⏳ Drying Day</div><div class="op-chip drying-chip" draggable="true" data-drying="third_party" style="border-left: 6px solid #64748b;">🏗️ Work by 3rd Party</div>` + activeStaff.map(op => `
+  dock.innerHTML = `<div class="op-chip drying-chip" draggable="true" data-blank="1" title="Drag onto a job and day to plan the work first; tag a person later" style="border-left: 6px solid #94a3b8;">➕ Blank shift</div><div class="op-chip drying-chip" draggable="true" data-drying="1" style="border-left: 6px solid #f59e0b;">⏳ Drying Day</div><div class="op-chip drying-chip" draggable="true" data-drying="third_party" style="border-left: 6px solid #64748b;">🏗️ Work by 3rd Party</div>` + activeStaff.map(op => `
     <div class="op-chip" draggable="true" data-op-id="${op.id}" data-op-name="${op.full_name}" style="border-left: 6px solid ${userColor(op)};">
       👤 ${op.full_name}${op.role && op.role !== 'Operative' ? ` (${op.role})` : ''}
     </div>
@@ -1931,7 +1931,7 @@ function renderPlannerView() {
 
   dock.querySelectorAll('.op-chip').forEach(chip => {
     chip.addEventListener('dragstart', (e) => {
-      e.dataTransfer.setData('type', chip.dataset.drying === 'third_party' ? 'NEW_THIRD_PARTY' : chip.dataset.drying ? 'NEW_DRYING_DAY' : 'NEW_OPERATIVE');
+      e.dataTransfer.setData('type', chip.dataset.blank ? 'NEW_BLANK_SHIFT' : chip.dataset.drying === 'third_party' ? 'NEW_THIRD_PARTY' : chip.dataset.drying ? 'NEW_DRYING_DAY' : 'NEW_OPERATIVE');
       e.dataTransfer.setData('opId', chip.dataset.opId || '');
       chip.classList.add('dragging');
     });
@@ -1986,13 +1986,13 @@ function renderPlannerView() {
 
       const cardsHtml = dayShifts.map(s => {
         const op = allUsers.find(u => String(u.id) === String(s.operative_id));
-        const opName = op ? op.full_name : 'Operative';
+        const opName = op ? op.full_name : (s.operative_id ? 'Operative' : '➕ Not assigned yet');
         const seenText = s.seen_at ? `Seen — ${formatUKDateTime(s.seen_at)}` : 'Not seen';
 
         const periodBadge = formatShiftPeriodBadge(s.shift_period);
         if (s.is_drying_day) return dryingCardHtml(s);
         return `
-          <div class="shift-card compact" draggable="true" data-shift-id="${s.id}" title="Click to edit" style="border-left-color: ${userColor(s.operative_id)}; background-color: ${userColor(s.operative_id)}30;">
+          <div class="shift-card compact${s.operative_id ? '' : ' blank-shift'}" draggable="true" data-shift-id="${s.id}" title="${s.operative_id ? 'Click to edit' : 'Not assigned yet: click to choose who does it'}" style="${s.operative_id ? `border-left-color: ${userColor(s.operative_id)}; background-color: ${userColor(s.operative_id)}30;` : 'border: 2px dashed #94a3b8; background-color: rgba(148,163,184,0.12);'}">
             <div class="sc-top">
               <span class="sc-name">${opName}</span>
               ${s.shift_period === 'am' || s.shift_period === 'pm' ? `<span class="sc-per ${s.shift_period}">${s.shift_period.toUpperCase()}</span>` : ''}
@@ -2080,6 +2080,8 @@ function setupPlannerTableDragAndDrop() {
         await createDryingDay(targetSiteId, targetDate);
       } else if (type === 'NEW_THIRD_PARTY') {
         await createDryingDay(targetSiteId, targetDate, 'third_party');
+      } else if (type === 'NEW_BLANK_SHIFT') {
+        openCreateShiftModal(targetSiteId, null, targetDate, true);
       } else if (type === 'NEW_OPERATIVE') {
         const opId = e.dataTransfer.getData('opId');
         openCreateShiftModal(targetSiteId, opId, targetDate);
@@ -2268,7 +2270,7 @@ function renderMobilePlannerView(weekDays) {
               return `
                 <div class="shift-card" style="margin-top: 8px; border-left-color: ${userColor(s.operative_id)}; background-color: ${userColor(s.operative_id)}30;">
                   <div class="shift-op-name" style="display:flex; justify-content:space-between; align-items:center;">
-                    <span>👤 ${op ? op.full_name : 'Operative'}</span>
+                    <span>${op ? '👤 ' + op.full_name : (s.operative_id ? '👤 Operative' : '➕ Not assigned yet')}</span>
                     ${periodBadge}
                   </div>
                   <div class="shift-task-desc">${s.task}</div>
@@ -5641,14 +5643,15 @@ function updateShiftBookedNote() {
 ['shiftOpSelect', 'shiftSiteSelect', 'shiftDateInput'].forEach(id => { const el = document.getElementById(id); if (el) ['change', 'input'].forEach(ev => el.addEventListener(ev, updateShiftBookedNote)); });
 document.querySelectorAll('input[name="shiftPeriod"]').forEach(r => r.addEventListener('change', updateShiftBookedNote));
 
-function openCreateShiftModal(siteId, opId = null, dateStr = null) {
-  document.getElementById('modalShiftTitle').textContent = 'Assign New Shift';
+function openCreateShiftModal(siteId, opId = null, dateStr = null, blank = false) {
+  document.getElementById('modalShiftTitle').textContent = blank ? 'New blank shift (choose who later)' : 'Assign New Shift';
   document.getElementById('shiftIdInput').value = '';
   document.getElementById('btnDeleteShift').style.display = 'none';
 
-  populateShiftSelects(siteId, opId);
+  populateShiftSelects(siteId, opId, blank);
   document.getElementById('shiftDateInput').value = dateStr || formatDateISO(new Date());
-  document.getElementById('shiftTaskInput').value = '';
+  document.getElementById('shiftTaskInput').value = opId ? mostUsedTask(opId) : '';
+  autoTaskText = document.getElementById('shiftTaskInput').value;
   document.getElementById('shiftFinishChk').checked = false;
 
   const periodRadios = document.querySelectorAll('input[name="shiftPeriod"]');
@@ -5682,7 +5685,7 @@ function openEditShiftModal(shiftId) {
   const groupDuplicate = document.getElementById('shiftDuplicateGroup');
   if (groupDuplicate) groupDuplicate.style.display = 'none';
 
-  populateShiftSelects(shift.site_id, shift.operative_id);
+  populateShiftSelects(shift.site_id, shift.operative_id, !shift.operative_id);
   document.getElementById('shiftDateInput').value = shift.shift_date;
   document.getElementById('shiftTaskInput').value = shift.task;
   document.getElementById('shiftFinishChk').checked = !!shift.is_finish;
@@ -5717,7 +5720,24 @@ function openEditShiftModal(shiftId) {
   updateShiftBookedNote();
 }
 
-function populateShiftSelects(selectedSiteId, selectedOpId) {
+// The wording this person is booked for most often, ready to edit; a tie goes to the most recent
+let autoTaskText = '';
+function mostUsedTask(opId) {
+  const n = {};
+  allShifts.filter(s => String(s.operative_id) === String(opId) && !s.is_drying_day && String(s.task || '').trim()).forEach(s => {
+    const t = String(s.task).trim(), k = t.toLowerCase().replace(/\s+/g, ' ');
+    const e = n[k] || (n[k] = { t, c: 0, last: '' });
+    e.c++; if ((s.shift_date || '') >= e.last) { e.last = s.shift_date || ''; e.t = t; }
+  });
+  const best = Object.values(n).sort((a, b) => b.c - a.c || b.last.localeCompare(a.last))[0];
+  return best ? best.t : '';
+}
+document.addEventListener('change', e => {   // choosing a person on a new shift fills in their usual work, unless something else has been typed
+  if (!e.target || e.target.id !== 'shiftOpSelect' || document.getElementById('shiftIdInput').value) return;
+  const t = document.getElementById('shiftTaskInput');
+  if (t.value.trim() === '' || t.value === autoTaskText) { autoTaskText = e.target.value ? mostUsedTask(e.target.value) : ''; t.value = autoTaskText; }
+});
+function populateShiftSelects(selectedSiteId, selectedOpId, allowBlank) {
   const siteSelect = document.getElementById('shiftSiteSelect');
   const activeSites = allSites.filter(s => !s.is_archived);
   siteSelect.innerHTML = activeSites.map(s => `<option value="${s.id}" ${parseInt(s.id) === parseInt(selectedSiteId) ? 'selected' : ''}>${formatSiteId(s.id)} - ${s.address}</option>`).join('');
@@ -5728,7 +5748,7 @@ function populateShiftSelects(selectedSiteId, selectedOpId) {
   if (!includeManagement) {
     availableOps = availableOps.filter(u => u.role === 'Operative');
   }
-  opSelect.innerHTML = availableOps.map(op => `<option value="${op.id}" ${String(op.id) === String(selectedOpId) ? 'selected' : ''}>${op.full_name} (${op.role})</option>`).join('');
+  opSelect.innerHTML = (allowBlank ? `<option value="" ${selectedOpId ? '' : 'selected'}>— Not assigned yet —</option>` : '') + availableOps.map(op => `<option value="${op.id}" ${String(op.id) === String(selectedOpId) ? 'selected' : ''}>${op.full_name} (${op.role})</option>`).join('');
 }
 
 let shiftSaving = false;
@@ -5876,7 +5896,7 @@ async function saveShiftFromForm() {
       let off = -1;
       for (let i = 0; i < n; i++) { let d; do { off++; d = new Date(yy, mm - 1, dd + off); } while (dup && !wk && isWeekendDay(d)); wantDates.push(diaryDateKey(d)); }
     }
-    const hits = wantDates.map(date => ({ date, rec: leaveBlock(operative_id, date, shift_period) })).filter(h => h.rec);
+    const hits = operative_id ? wantDates.map(date => ({ date, rec: leaveBlock(operative_id, date, shift_period) })).filter(h => h.rec) : [];
     if (hits.length) { alert(leaveClashMessage(operative_id, hits)); return; }
   }
 
@@ -5909,7 +5929,7 @@ async function saveShiftFromForm() {
     closeModal('modalShift');
     renderActiveView();
 
-    const notify = shift_date >= todayStr && !isDraftPlanningMode;
+    const notify = shift_date >= todayStr && !isDraftPlanningMode && !!operative_id;
     const draft = isDraftPlanningMode;
     trackWrite(write, 'shift change', () => {
       if (notify) {
@@ -5937,7 +5957,7 @@ async function saveShiftFromForm() {
       const currentDateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
       
       // never create the same person / job / day / period twice
-      if (allShifts.some(s => String(s.operative_id) === String(operative_id) && parseInt(s.site_id) === site_id && s.shift_date === currentDateStr && (s.shift_period || 'all_day') === shift_period && !s.is_drying_day)) { skippedDuplicates++; continue; }
+      if (operative_id && allShifts.some(s => String(s.operative_id) === String(operative_id) && parseInt(s.site_id) === site_id && s.shift_date === currentDateStr && (s.shift_period || 'all_day') === shift_period && !s.is_drying_day)) { skippedDuplicates++; continue; }
       const nextShiftId = newShiftId();
       const newShift = {
         id: nextShiftId,
@@ -5955,7 +5975,7 @@ async function saveShiftFromForm() {
       allShifts.push(newShift);
       if (db) { const copy = { ...newShift }; ops.push({ id: nextShiftId, data: copy }); writes.push(liveWrite(() => db.collection('shifts').doc(String(nextShiftId)).set({ ...copy }))); }
       createdCount++;
-      if (!isDraftPlanningMode && currentDateStr >= todayStr) notifyShifts.push(newShift);
+      if (!isDraftPlanningMode && currentDateStr >= todayStr && operative_id) notifyShifts.push(newShift);
     }
 
     deduplicateShifts();
