@@ -158,4 +158,94 @@ function matchSiteByAddress(text, sites) {
 }
 
 
-module.exports = { parseInvoiceText, matchSiteByAddress, findInvoiceDate, findInvoiceNumber };
+// ---------- Several invoices scanned into one PDF ----------
+// Each page is looked at on its own: a page with an invoice number different from the one before starts a new invoice;
+// pages with no number of their own, or "page 2 of 3", carry on the previous invoice. Anything doubtful is NOT split.
+const MULTI_REASON = 'may contain several invoices';
+const normNo = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+function pageInvoiceNumber(text) {
+  return findInvoiceNumber(text) || ((String(text).match(/\bINVOICE\s*\n\s*(\d{6,12})\s*(?:\n|$)/)) || [])[1] || null;
+}
+function pageMarker(text) {
+  const m = String(text).match(/\bpage\s*:?\s*(\d{1,3})\s*(?:of|\/)\s*(\d{1,3})\b/i);
+  return m ? { k: +m[1], n: +m[2] } : null;
+}
+// numbers one character apart are probably one number read twice (OCR), not two invoices
+function nearlySame(a, b) {   // within one character (substitution, insertion or deletion)
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < 4) return false;
+  let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1);
+  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : b.slice(i + 1) === a.slice(i);
+}
+
+// pages = array of line arrays (one per PDF page). Returns { groups: [[pageIndex,...],...], uncertain: bool, reason }
+function splitInvoicePages(pages, knownPos) {
+  const all = pages.map((_, i) => i);
+  if (!pages || pages.length < 2) return { groups: [all], uncertain: false, reason: '' };
+  const info = pages.map(lines => {
+    const text = lines.join('\n');
+    return { lines, text, no: normNo(pageInvoiceNumber(text)) || null, marker: pageMarker(text) };
+  });
+  const parseGroup = g => parseInvoiceText([].concat(...g.map(i => pages[i])), knownPos);
+  const complete = g => { const p = parseGroup(g); return p.gross != null && p.totalsAgree; };
+  let groups = [[0]], cur = info[0].no, uncertain = false;
+  for (let i = 1; i < info.length; i++) {
+    const p = info[i], g = groups[groups.length - 1];
+    if (p.marker && p.marker.k > 1) { g.push(i); continue; }        // "page 2 of 3": carries on
+    if (p.marker && p.marker.k === 1) { groups.push([i]); cur = p.no; continue; }   // "page 1 of n": a new invoice
+    if (!p.no) {                                                      // nothing of its own: carries on, unless it looks like a whole invoice
+      if (complete(g) && complete([i])) uncertain = true;
+      g.push(i); continue;
+    }
+    if (!cur) { if (complete(g)) uncertain = true; else cur = p.no; g.push(i); continue; }
+    if (p.no === cur) { g.push(i); continue; }
+    if (nearlySame(p.no, cur)) {   // consecutive invoice numbers differ by a digit too: only separate when each has its own, different, complete totals
+      const a = parseGroup(g), b = parseGroup([i]);
+      if (complete(g) && complete([i]) && Math.abs(a.gross - b.gross) > 0.005) { groups.push([i]); cur = p.no; } else { uncertain = true; g.push(i); }
+      continue;
+    }
+    groups.push([i]); cur = p.no;
+  }
+  if (groups.length > 1 && !groups.every(g => parseGroup(g).gross != null)) { groups = [all]; uncertain = true; }   // a piece with no total: not sure
+  if (groups.length > 1 && uncertain) { groups = [all]; }   // unsure anywhere in the file: keep it whole and flag it
+  return { groups, uncertain, reason: uncertain ? MULTI_REASON : '' };
+}
+
+// ---------- Which job? ----------
+// candidates: [{ address, siteId|null, jobId|null }] - GVD Live jobs that are not archived, plus open Logic jobs (a job already in Live is listed once, as its site)
+// Returns { site: <candidate|null>, ambiguous: bool, notInLive: bool }. Two or more at the same address: never picked automatically.
+function resolveSiteByAddress(text, candidates) {
+  const hay = ' ' + String(text || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ') + ' ';
+  const scored = [];
+  (candidates || []).forEach(c => {
+    const tokens = Array.from(new Set(String(c.address || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(t => t.length > 1)));
+    if (tokens.length < 3) return;
+    const score = tokens.filter(t => hay.includes(' ' + t + ' ')).length / tokens.length;
+    if (score >= 0.7) scored.push({ c, score });
+  });
+  if (!scored.length) return { site: null, ambiguous: false, notInLive: false };
+  scored.sort((a, b) => b.score - a.score);
+  const top = scored.filter(s => s.score >= scored[0].score - 0.1);
+  if (top.length > 1) return { site: null, ambiguous: true, notInLive: false };
+  const c = top[0].c;
+  return c.siteId ? { site: c, ambiguous: false, notInLive: false } : { site: null, ambiguous: false, notInLive: true };
+}
+
+// ---------- Purchase order number for an invoice with no PO ----------
+// INV-<invoice number>, but a number already used by another invoice (a different supplier, or a misread) gets its own PO,
+// so unrelated invoices never add together on one record.
+const cleanMerchant = m => String(m || '').toLowerCase().replace(/\b(limited|ltd|plc|llp|uk)\b/g, '').replace(/[^a-z0-9]/g, '');
+function merchantsDiffer(a, b) {
+  const x = cleanMerchant(a), y = cleanMerchant(b);
+  return !!x && !!y && !x.includes(y) && !y.includes(x);
+}
+function invPoNumber(invNo, fileId, takenPoNumbers) {
+  const clean = String(invNo || '').replace(/[^A-Za-z0-9]/g, '');
+  if (!clean) return `INV-${String(fileId).replace(/[^A-Za-z0-9]/g, '')}`;
+  const base = `INV-${clean}`;
+  if (!takenPoNumbers.has(base)) return base;
+  return `${base}-${String(fileId).replace(/[^A-Za-z0-9]/g, '').slice(-6)}`;
+}
+
+module.exports = { parseInvoiceText, matchSiteByAddress, findInvoiceDate, findInvoiceNumber, splitInvoicePages, resolveSiteByAddress, invPoNumber, merchantsDiffer, pageInvoiceNumber, MULTI_REASON };
