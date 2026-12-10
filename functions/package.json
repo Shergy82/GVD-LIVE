@@ -17,6 +17,7 @@
     "imapflow": "^1.0.162",
     "mailparser": "^3.7.1",
     "nodemailer": "^10.5.0",
+    "pdf-lib": "^1.17.1",
     "pdfjs-dist": "3.11.174",
     "web-push": "^3.6.7"
   },
