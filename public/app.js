@@ -1893,11 +1893,49 @@ function refreshPlannerStatusFilter() {
     });
   }
 }
+// Tick-box filter on client, scheme and type of work (from GVD Logic). Ticks are remembered on this device.
+const PF_GROUPS = [['client', 'Client'], ['scheme', 'Scheme'], ['workType', 'Type of work']];
+let plannerPicks = { client: [], scheme: [], workType: [] };
+try { const v = JSON.parse(localStorage.getItem('gvd_planner_picks') || 'null'); if (v) PF_GROUPS.forEach(([k]) => { plannerPicks[k] = Array.isArray(v[k]) ? v[k] : []; }); } catch (e) {}
+const pfValue = (site, k) => String(((allSiteLogic[String(site.id)] || {})[k]) || '').trim() || '(none)';
+const pfActive = () => PF_GROUPS.reduce((n, [k]) => n + plannerPicks[k].length, 0);
+function pfSave() { try { localStorage.setItem('gvd_planner_picks', JSON.stringify(plannerPicks)); } catch (e) {} }
+function plannerPassesPicks(site) {
+  return PF_GROUPS.every(([k]) => !plannerPicks[k].length || plannerPicks[k].includes(pfValue(site, k)));
+}
+function renderPlannerFilterPanel() {
+  const btn = document.getElementById('plannerFilterBtn'), panel = document.getElementById('plannerFilterPanel');
+  if (!btn || !panel) return;
+  const n = pfActive();
+  btn.textContent = n ? `☑ Filter (${n})` : '☑ Filter';
+  btn.classList.toggle('btn-secondary', !!n);
+  if (!btn.dataset.bound) {
+    btn.dataset.bound = '1';
+    btn.addEventListener('click', e => { e.stopPropagation(); panel.style.display = panel.style.display === 'none' ? 'block' : 'none'; if (panel.style.display === 'block') renderPlannerFilterPanel(); });
+    document.addEventListener('click', e => { if (!panel.contains(e.target) && e.target !== btn) panel.style.display = 'none'; });
+    panel.addEventListener('change', e => {
+      const c = e.target.closest('input[data-pf]'); if (!c) return;
+      const k = c.dataset.pf, v = c.dataset.val, a = plannerPicks[k];
+      if (c.checked) { if (!a.includes(v)) a.push(v); } else plannerPicks[k] = a.filter(x => x !== v);
+      pfSave(); renderPlannerView(); renderPlannerFilterPanel();
+    });
+    panel.addEventListener('click', e => { if (e.target.id === 'pfClear') { PF_GROUPS.forEach(([k]) => { plannerPicks[k] = []; }); pfSave(); renderPlannerView(); renderPlannerFilterPanel(); } });
+  }
+  if (panel.style.display === 'none') return;
+  const sites = plannerScopeSites().filter(site => !plannerStatusFilter || plannerStatusOf(site) === plannerStatusFilter);
+  panel.innerHTML = PF_GROUPS.map(([k, label]) => {
+    const counts = new Map(); sites.forEach(site => { const v = pfValue(site, k); counts.set(v, (counts.get(v) || 0) + 1); });
+    plannerPicks[k].forEach(v => { if (!counts.has(v)) counts.set(v, 0); });
+    const rows = [...counts.entries()].sort((a, b) => (a[0] === '(none)') - (b[0] === '(none)') || a[0].localeCompare(b[0]))
+      .map(([v, c]) => `<label class="pf-row"><input type="checkbox" data-pf="${k}" data-val="${diaryEsc(v)}" ${plannerPicks[k].includes(v) ? 'checked' : ''}> <span>${diaryEsc(v)}</span> <small>${c}</small></label>`).join('');
+    return `<div class="pf-group"><div class="pf-title">${label}</div>${rows || '<div class="pf-none">None yet</div>'}</div>`;
+  }).join('') + `<div class="pf-foot"><span>Nothing ticked in a list = show all of it.</span><button class="btn btn-outline btn-sm" id="pfClear">Clear all</button></div>`;
+}
 function getPlannerSites() {
   // In order of start date (the date set in GVD Logic), earliest first; sites with no start date follow, by site number.
   // It depends only on those dates, so rows do not jump about when you change week, book a shift or finish a site.
   const startOf = site => { const d = (allSiteLogic[String(site.id)] || {}).startDate; return /^\d{4}-\d{2}-\d{2}$/.test(d || '') ? d : ''; };
-  return plannerScopeSites().filter(site => !plannerStatusFilter || plannerStatusOf(site) === plannerStatusFilter)
+  return plannerScopeSites().filter(site => (!plannerStatusFilter || plannerStatusOf(site) === plannerStatusFilter) && plannerPassesPicks(site))
     .sort((x, y) => { const a = startOf(x), b = startOf(y); return (a ? 0 : 1) - (b ? 0 : 1) || a.localeCompare(b) || (Number(x.id) || 0) - (Number(y.id) || 0) || String(x.id).localeCompare(String(y.id)); });
 }
 
@@ -1938,7 +1976,7 @@ function renderPlannerView() {
     chip.addEventListener('dragend', () => chip.classList.remove('dragging'));
   });
 
-  refreshPlannerStatusFilter();
+  refreshPlannerStatusFilter(); renderPlannerFilterPanel();
   const todayISO = formatDateISO(new Date());
 
   // Weekend days stay thin unless someone is working that day
