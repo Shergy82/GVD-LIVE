@@ -137,10 +137,53 @@ function isManagementUser(user) {
 let jobScope = 'mine';
 try { jobScope = localStorage.getItem('gvd_job_scope') === 'all' ? 'all' : 'mine'; } catch (e) {}
 function managerUsers() { return allUsers.filter(u => isManagementUser(u)).sort((a, b) => String(a.full_name).localeCompare(String(b.full_name))); }
+// ---- Branch view (Stoke / Solihull): management see their own branch unless they switch ----
+// '' means both. Owners start on both and their choice is remembered; Admins and Managers start on their own branch every time the app is
+// opened, so looking at the other branch is always a deliberate act. A job or person with no branch shows in every view.
+// This only changes what is on screen (operatives are never filtered); it is not a permission.
+const BRANCHES = ['Stoke', 'Solihull'];
+const branchKey = v => String(v || '').trim().toLowerCase();
+let branchPick = null;   // { uid, v } once chosen in this session
+function branchList() {
+  const seen = new Map(BRANCHES.map(b => [branchKey(b), b]));
+  allSites.concat(allUsers).forEach(x => { const k = branchKey(x.branch); if (k && !seen.has(k)) seen.set(k, String(x.branch).trim()); });
+  return Array.from(seen.values());
+}
+function branchView() {
+  if (!currentUser || !isManagementUser(currentUser)) return '';
+  if (branchPick && branchPick.uid === String(currentUser.id)) return branchPick.v;
+  if (!isOwnerRole(currentUser)) return String(currentUser.branch || '').trim();
+  try { return localStorage.getItem('gvd_branch_view') || ''; } catch (e) { return ''; }
+}
+function inBranch(item) {
+  const view = branchKey(branchView());
+  return !view || !item || !branchKey(item.branch) || branchKey(item.branch) === view;
+}
+function refreshBranchSelect() {
+  const sel = document.getElementById('branchViewSelect');
+  if (!sel) return;
+  if (!currentUser || !isManagementUser(currentUser)) { sel.style.display = 'none'; return; }
+  const view = branchView(), own = branchKey(currentUser.branch);
+  const list = branchList();
+  const match = list.find(b => branchKey(b) === branchKey(view)) || '';
+  sel.innerHTML = '<option value="">📍 Both branches</option>' + list.map(b => `<option value="${diaryEsc(b)}">📍 ${diaryEsc(b)}${branchKey(b) === own ? ' (mine)' : ''}</option>`).join('');
+  sel.value = match;
+  sel.classList.toggle('other-branch', !!own && branchKey(match) !== own);   // highlighted while looking beyond your own branch
+  sel.style.display = '';
+}
+function setBranchView(v) {
+  branchPick = { uid: String(currentUser.id), v: String(v || '') };
+  if (isOwnerRole(currentUser)) { try { localStorage.setItem('gvd_branch_view', branchPick.v); } catch (e) {} }
+  refreshBranchSelect();
+  renderActiveView();
+}
+
 // Jobs with no manager yet show for everyone until someone takes them, so nothing disappears
 function siteInScope(site) {
   if (!site) return true;
-  if (!currentUser || !isManagementUser(currentUser) || jobScope === 'all') return true;
+  if (!currentUser || !isManagementUser(currentUser)) return true;
+  if (!inBranch(site)) return false;
+  if (jobScope === 'all') return true;
   return !site.manager_id || String(site.manager_id) === String(currentUser.id);
 }
 function siteManagerName(site) {
@@ -856,6 +899,7 @@ function onUserAuthenticated() {
 
   updateBrandingUI();
   updatePendingUsersBadge();
+  refreshBranchSelect();
   registerDevicePushSubscription(false);
   updateCleanPushUI();
   if (isManagerOrHigher) startLeaveSync();
@@ -992,6 +1036,7 @@ function renderActiveView() {
   if (!activeViewEl) return;
 
   const viewId = activeViewEl.id;
+  refreshBranchSelect();
   if (viewId === 'view-planner') {
     renderPlannerView();
   } else if (viewId === 'view-my-shifts') {
@@ -1944,11 +1989,28 @@ function getPlannerSites() {
 // -------------------------------------------------------------------
 function getAssignableOperatives() {
   const includeManagement = appSettings.include_management_in_planning === true;
-  const activeUsers = allUsers.filter(u => u.status === 'Active');
+  const activeUsers = allUsers.filter(u => u.status === 'Active' && inBranch(u));
   if (includeManagement) {
     return activeUsers;
   }
   return activeUsers.filter(u => u.role === 'Operative');
+}
+
+// e.g. "Stoke: Tue, Wed": days this week someone is booked on a job outside the branch being looked at (so not on screen)
+function otherBranchNote(opId, weekDays) {
+  if (!branchView()) return '';
+  const byBranch = new Map();
+  weekDays.forEach(d => {
+    const key = formatDateISO(d);
+    allShifts.filter(s => s.shift_date === key && !s.is_drying_day && String(s.operative_id) === String(opId)).forEach(s => {
+      const site = allSites.find(x => parseInt(x.id) === parseInt(s.site_id));
+      if (!site || inBranch(site)) return;
+      const b = String(site.branch).trim();
+      if (!byBranch.has(b)) byBranch.set(b, new Set());
+      byBranch.get(b).add(d.toLocaleDateString('en-GB', { weekday: 'short' }));
+    });
+  });
+  return Array.from(byBranch, ([b, days]) => `${b}: ${Array.from(days).join(', ')}`).join(' · ');
 }
 
 function renderPlannerView() {
@@ -1963,7 +2025,7 @@ function renderPlannerView() {
 
   dock.innerHTML = `<div class="op-chip drying-chip" draggable="true" data-blank="1" title="Drag onto a job and day to plan the work first; tag a person later" style="border-left: 6px solid #94a3b8;">➕ Blank shift</div><div class="op-chip drying-chip" draggable="true" data-drying="1" style="border-left: 6px solid #f59e0b;">⏳ Drying Day</div><div class="op-chip drying-chip" draggable="true" data-drying="third_party" style="border-left: 6px solid #64748b;">🏗️ Work by 3rd Party</div>` + activeStaff.map(op => `
     <div class="op-chip" draggable="true" data-op-id="${op.id}" data-op-name="${op.full_name}" style="border-left: 6px solid ${userColor(op)};">
-      👤 ${op.full_name}${op.role && op.role !== 'Operative' ? ` (${op.role})` : ''}
+      👤 ${op.full_name}${op.role && op.role !== 'Operative' ? ` (${op.role})` : ''}${(n => n ? ` <small class="op-away">${diaryEsc(n)}</small>` : '')(otherBranchNote(op.id, weekDays))}
     </div>
   `).join('');
 
@@ -1980,7 +2042,7 @@ function renderPlannerView() {
   const todayISO = formatDateISO(new Date());
 
   // Weekend days stay thin unless someone is working that day
-  const activeSiteIds = new Set(allSites.filter(site => !site.is_archived).map(site => parseInt(site.id)));
+  const activeSiteIds = new Set(allSites.filter(site => !site.is_archived && inBranch(site)).map(site => parseInt(site.id)));
   const isNarrowWeekendDay = () => false;   // a weekend column is either hidden or shown at full width
   const colDays = plannerShowWeekend ? weekDays : weekDays.filter(d => !isWeekendDay(d));
   const weekendShiftCount = allShifts.filter(sh => weekDays.some(d => isWeekendDay(d) && formatDateISO(d) === sh.shift_date) && activeSiteIds.has(parseInt(sh.site_id))).length;
@@ -3469,7 +3531,14 @@ function renderLabourSheetView() {
   const dayKeys = weekDays.map(d => formatDateISO(d));
 
   // everyone booked this week on a real job (drying days have no operative)
-  const weekShifts = allShifts.filter(s => s.operative_id && !s.is_drying_day && dayKeys.includes(s.shift_date));
+  const branchShift = s => {
+    if (!branchView()) return true;
+    const site = allSites.find(st => parseInt(st.id) === parseInt(s.site_id));
+    const op = allUsers.find(u => String(u.id) === String(s.operative_id));
+    const own = branchKey(branchView());
+    return !site || !branchKey(site.branch) || branchKey(site.branch) === own || branchKey(op && op.branch) === own;
+  };
+  const weekShifts = allShifts.filter(s => s.operative_id && !s.is_drying_day && dayKeys.includes(s.shift_date) && branchShift(s));
   // Saturday and Sunday only show when someone is working them
   const cols = weekDays.map((d, i) => ({ d, key: dayKeys[i], weekend: isWeekendDay(d) })).filter(c => !c.weekend || weekShifts.some(s => s.shift_date === c.key));
 
@@ -3520,7 +3589,7 @@ function renderLabourSheetView() {
           const site = allSites.find(st => parseInt(st.id) === parseInt(sh.site_id));
           const full = site ? site.address : 'Site #' + sh.site_id;
           return `<div class="labour-assignment-badge" style="border-left-color: ${userColor(op)};" title="${(full + ' - ' + (sh.task || '')).replace(/"/g, '&quot;')}">
-            <div class="lb-addr">${full.split(',')[0]}</div>
+            <div class="lb-addr">${full.split(',')[0]}${site && !inBranch(site) ? ` <span class="branch-tag">${diaryEsc(site.branch)}</span>` : ''}</div>
             <div class="lb-task">${sh.shift_period === 'am' || sh.shift_period === 'pm' ? `<span class="sc-per ${sh.shift_period}">${sh.shift_period.toUpperCase()}</span> ` : ''}${sh.task || ''}</div>
           </div>`;
         }).join('');
@@ -4996,6 +5065,7 @@ function setupEventListeners() {
   if (typeof setupReportsListeners === 'function') setupReportsListeners();
   refreshJobScopeSelects();
   document.querySelectorAll('.job-scope-select').forEach(sel => sel.addEventListener('change', () => setJobScope(sel.value)));
+  document.getElementById('branchViewSelect').addEventListener('change', e => setBranchView(e.target.value));
   document.querySelectorAll('.fin-subtab').forEach(btn => btn.addEventListener('click', () => showView(btn.dataset.view)));
 
   document.getElementById('linkRegister').addEventListener('click', (e) => { e.preventDefault(); showView('view-register'); });
@@ -5480,7 +5550,7 @@ async function exportShiftsPDF(operativeOnly = false) {
     return exportOperativeShiftsImage();
   }
 
-  let shiftsToExport = [...allShifts];
+  let shiftsToExport = allShifts.filter(s => inBranch(allSites.find(x => parseInt(x.id) === parseInt(s.site_id))));
   let docTitle = `${appSettings.app_name || 'GVD LIVE'} - Work Schedule`;
   shiftsToExport.sort((a, b) => a.shift_date.localeCompare(b.shift_date));
 
@@ -5617,6 +5687,7 @@ async function handleCreateSite(e) {
       construction_type,
       customer_token,
       manager_id: isManagementUser(currentUser) ? String(currentUser.id) : null,
+      ...((branchView() || currentUser.branch) ? { branch: branchView() || currentUser.branch } : {}),
       created_at: new Date().toISOString()
     };
 
@@ -5777,12 +5848,12 @@ document.addEventListener('change', e => {   // choosing a person on a new shift
 });
 function populateShiftSelects(selectedSiteId, selectedOpId, allowBlank) {
   const siteSelect = document.getElementById('shiftSiteSelect');
-  const activeSites = allSites.filter(s => !s.is_archived);
+  const activeSites = allSites.filter(s => !s.is_archived && (inBranch(s) || parseInt(s.id) === parseInt(selectedSiteId)));
   siteSelect.innerHTML = activeSites.map(s => `<option value="${s.id}" ${parseInt(s.id) === parseInt(selectedSiteId) ? 'selected' : ''}>${formatSiteId(s.id)} - ${s.address}</option>`).join('');
 
   const opSelect = document.getElementById('shiftOpSelect');
   const includeManagement = appSettings.include_management_in_planning === true;
-  let availableOps = allUsers.filter(u => u.status === 'Active');
+  let availableOps = allUsers.filter(u => u.status === 'Active' && (inBranch(u) || String(u.id) === String(selectedOpId)));
   if (!includeManagement) {
     availableOps = availableOps.filter(u => u.role === 'Operative');
   }
@@ -7420,7 +7491,7 @@ function renderLabourCheck() {
   // only people who have sent at least one invoice in the weeks shown
   const subs = typeof operativeInvoices !== 'undefined' ? operativeInvoices : [];
   const hasSent = id => weeks.some(w => got[`${id}|${w}`] != null || subs.some(x => x.status === 'submitted' && String(x.user_id) === String(id) && x.week_start === w));
-  const people = ids.filter(hasSent).map(id => ({ id, name: (allUsers.find(u => String(u.id) === id) || {}).full_name || 'Unknown' })).sort((a, b) => a.name.localeCompare(b.name));
+  const people = ids.filter(hasSent).filter(id => inBranch(allUsers.find(u => String(u.id) === id))).map(id => ({ id, name: (allUsers.find(u => String(u.id) === id) || {}).full_name || 'Unknown' })).sort((a, b) => a.name.localeCompare(b.name));
   let missing = 0;
   const cell = (id, wk) => {
     const d = Math.round((days[`${id}|${wk}`] || 0) * 10) / 10, g = got[`${id}|${wk}`];
@@ -7453,7 +7524,7 @@ function renderInvoiceRegister() {
   const merchF = document.getElementById('invFilterMerchant').value;
   const rows = allPdfs.filter(f => f.file_type === 'invoice')
     .filter(f => !siteF || String(f.site_id) === siteF)
-    .filter(f => !siteF && jobScope === 'mine' ? (!invSiteById(f.site_id) || f.site_id === OVERHEAD_SITE.id || siteInScope(invSiteById(f.site_id))) : true)
+    .filter(f => !siteF ? (!invSiteById(f.site_id) || f.site_id === OVERHEAD_SITE.id || siteInScope(invSiteById(f.site_id))) : true)
     .filter(f => !merchF || invMerchantOf(f) === merchF)
     .filter(f => !q || [f.invoice_no, f.po_number, invMerchantOf(f), f.filename].join(' ').toLowerCase().includes(q))
     .sort((a, b) => String(b.invoice_date || b.created_at).localeCompare(String(a.invoice_date || a.created_at)));
@@ -8115,16 +8186,16 @@ function renderFinanceView(force) {
   // Cost form site list + ledger
   const costSite = document.getElementById('finCostSite');
   const prev = costSite.value;
-  costSite.innerHTML = allSites.filter(s => !s.is_archived).map(s => `<option value="${diaryEsc(s.id)}">${diaryEsc(s.address)}</option>`).join('');
+  costSite.innerHTML = allSites.filter(s => !s.is_archived && inBranch(s)).map(s => `<option value="${diaryEsc(s.id)}">${diaryEsc(s.address)}</option>`).join('');
   if (prev) costSite.value = prev;
   const dateEl = document.getElementById('finCostDate');
   if (!dateEl.value) dateEl.value = diaryDateKey(new Date());
   // Ledger: newest first, optionally one job, scrolls inside its own box
   const costFilter = document.getElementById('finCostFilterSite');
   const prevFilter = costFilter.value;
-  costFilter.innerHTML = '<option value="">All jobs</option>' + allSites.map(x => `<option value="${diaryEsc(x.id)}">${diaryEsc(x.address)}</option>`).join('');
+  costFilter.innerHTML = '<option value="">All jobs</option>' + allSites.filter(inBranch).map(x => `<option value="${diaryEsc(x.id)}">${diaryEsc(x.address)}</option>`).join('');
   costFilter.value = prevFilter;
-  const ledger = financeCosts.filter(c => !costFilter.value || String(c.site_id) === costFilter.value)
+  const ledger = financeCosts.filter(c => (!costFilter.value || String(c.site_id) === costFilter.value) && inBranch(allSites.find(s => String(s.id) === String(c.site_id))))
     .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.created_at || '').localeCompare(String(a.created_at || '')));
   const ledgerDupIds = findDuplicateCostIds(financeCosts);
   const ledgerDupCount = ledger.filter(c => ledgerDupIds.has(c.id)).length;
@@ -8143,7 +8214,7 @@ function renderFinanceView(force) {
   // Day rates (Owner / Admin can edit)
   const canEditRates = isOwnerOrAdminUser(currentUser);
   document.getElementById('finRatesCard').style.display = '';
-  document.getElementById('finRatesBody').innerHTML = allUsers.filter(u => u.status === 'Active')
+  document.getElementById('finRatesBody').innerHTML = allUsers.filter(u => u.status === 'Active' && inBranch(u))
     .sort((a, b) => String(a.full_name).localeCompare(String(b.full_name))).map(u => {
       const pt = financePay[String(u.id)] || 'day';
       const price = pt === 'price';
