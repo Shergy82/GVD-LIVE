@@ -278,6 +278,9 @@
           <p>Manage site details, construction types, photos, PDFs and customer QR cards</p>
         </div>
         <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+          <input type="search" class="form-control" id="siteSearch" placeholder="🔍 Search address, postcode or job no." autocomplete="off" style="width: 280px; max-width: 100%;">
+          <button class="btn btn-outline btn-sm" id="siteSearchClear" style="display: none;">✕ Clear search</button>
+          <select class="form-control" id="siteSort" title="Order of the list" style="width: auto;"><option value="ref">Job number order</option><option value="house">House number order</option></select>
           <select class="form-control job-scope-select manager-admin-only" title="Whose jobs to show" style="width: auto;"></select>
           <div style="display: flex; gap: 4px; background: rgba(255,255,255,0.05); padding: 4px; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
             <button class="btn btn-primary btn-sm" id="btnFilterActiveSites" style="font-size: 0.8rem; padding: 4px 10px;">Active Sites</button>
@@ -1196,7 +1199,7 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.8.0/firebase-storage-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.8.0/firebase-functions-compat.js"></script>
-  <script defer src="/app.js?v=137.0"></script>
+  <script defer src="/app.js?v=138.0"></script>
   <script defer src="/reports.js?v=1.6"></script>
   <script defer src="/invoice-template.js?v=1.5"></script>
   <script defer src="/my-invoice.js?v=128"></script>
