@@ -83,13 +83,14 @@ function repAttention(j) {
 
 function repFilterSites() {
   const sel = (document.getElementById('repFor') || {}).value || 'mine';
-  let sites = allSites.slice(), groupKey = null, label = 'All jobs';
+  let sites = sel.startsWith('b:') ? allSites.slice() : allSites.filter(inBranch), groupKey = null, label = 'All jobs';
   if (sel === 'mine') { sites = sites.filter(s => String(s.manager_id) === String(currentUser.id)); label = `${currentUser.full_name} - my jobs`; }
   else if (sel === 'all-mgr') { groupKey = 'manager'; label = 'All managers'; }
   else if (sel === 'all-branch') { groupKey = 'branch'; label = 'All branches'; }
   else if (sel.startsWith('m:')) { const id = sel.slice(2); sites = sites.filter(s => String(s.manager_id) === id); label = (allUsers.find(u => String(u.id) === id) || {}).full_name || 'Manager'; }
   else if (sel.startsWith('b:')) { const b = sel.slice(2); sites = sites.filter(s => (s.branch || '').trim() === b); label = `${b} branch`; }
   else if (sel === 'unassigned') { sites = sites.filter(s => !s.manager_id); label = 'Jobs with no manager'; }
+  if (branchView() && !sel.startsWith('b:')) label += ` (${branchView()})`;
   return { sites, groupKey, label };
 }
 

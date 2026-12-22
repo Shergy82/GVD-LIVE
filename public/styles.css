@@ -1882,3 +1882,9 @@ body.finance-in-logic #navFinanceBtn, body.finance-in-logic #tabFinanceBtn { dis
 .pf-row span{flex:1}.pf-row small{color:#94a3b8}
 .pf-none{color:#94a3b8;font-size:.85rem;padding:4px 2px}
 .pf-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid #334155;font-size:.78rem;color:#94a3b8}
+
+/* Branch switch (Stoke / Solihull) in the header; amber while looking beyond your own branch */
+.branch-view-select { width: auto; padding: 6px 10px; font-size: 0.85rem; font-weight: 700; }
+.branch-view-select.other-branch { border-color: #f59e0b; box-shadow: 0 0 0 1px #f59e0b; }
+.op-away { opacity: 0.75; font-weight: 500; }
+.branch-tag { font-size: 0.65rem; font-weight: 700; border: 1px solid #f59e0b; border-radius: 4px; padding: 0 4px; }
