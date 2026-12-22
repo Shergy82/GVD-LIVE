@@ -136,6 +136,7 @@ function parseInvoiceText(lines, knownPos) {
   if (!merchant) merchant = ((text.match(/Account Name:\s*(.+?)\s*\.?\s*$/im)) || [])[1] || null;
   if (merchant) merchant = merchant.replace(/\s+(Sort\s*Code|Account\b|Bank\b|Invoice\b|Tax\s*Date|VAT\b|Registered)\b.*$/i, '').trim() || null;
   if (!merchant) merchant = ((text.match(/([A-Z][A-Za-z&' ]+(?:Limited|Ltd|LLP|PLC))\.?\s*Registered/)) || [])[1] || null;
+  if (merchant) merchant = merchant.replace(/[\s.,;:|-]*\bINV(?:OICE)?\s*TOTAL\b.*$/i, '').trim() || null;
 
   // Delivery block text used for matching the job by address
   const deliverIdx = lines.findIndex(l => /deliver(y)?\s*to/i.test(l));

@@ -6740,6 +6740,21 @@ async function updatePO(id, fields) {
   await db.collection('purchase_orders').doc(String(id)).update(fields).catch(err => alert('Could not save: ' + err.message));
 }
 
+// Merchant names to suggest on a new PO: just the name (invoice reading sometimes tacked "INV TOTAL £…" on the end),
+// one entry per merchant however it was typed, the ones used most first
+function merchantSuggestions(pos) {
+  const seen = {};
+  pos.forEach(po => {
+    const name = String(po.merchant || '').replace(/[\s.,;:|-]*\bINV(?:OICE)?\s*TOTAL\b.*$/i, '').replace(/\s*£.*$/, '').replace(/[\s.,;:|-]+$/, '').trim();
+    const key = name.toLowerCase().replace(/\b(limited|ltd|plc|llp)\b/g, '').replace(/[^a-z0-9]/g, '');
+    if (!key) return;
+    const e = seen[key] || (seen[key] = { n: 0, names: {} });
+    e.n++; e.names[name] = (e.names[name] || 0) + 1;
+  });
+  return Object.values(seen).map(e => ({ n: e.n, name: Object.entries(e.names).sort((a, b) => b[1] - a[1])[0][0] }))
+    .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)).map(e => e.name);
+}
+
 function openPOModal(siteId) {
   const site = allSites.find(s => parseInt(s.id) === parseInt(siteId));
   if (!site) return;
@@ -6752,7 +6767,7 @@ function openPOModal(siteId) {
   document.getElementById('poValueInput').value = '';
   document.getElementById('btnSubmitPO').disabled = false;
   document.getElementById('btnSubmitPO').textContent = 'Get PO Number';
-  const merchants = Array.from(new Set(allPOs.map(po => po.merchant).filter(Boolean)));
+  const merchants = merchantSuggestions(allPOs);
   document.getElementById('poMerchantList').innerHTML = merchants.map(m => `<option value="${diaryEsc(m)}"></option>`).join('');
   openModal('modalPO');
 }
