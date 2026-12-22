@@ -194,12 +194,19 @@ exports.setPassword = onCall(opts, async (req) => {
 // adminSetTempPassword(userId, tempPassword?) (management only). Returns the temp password ONCE; only a hash is stored.
 // ---------------------------------------------------------------------------
 exports.adminSetTempPassword = onCall(opts, async (req) => {
-  requireMgmt(req);
+  const a = requireMgmt(req);
   const userId = str(req.data && req.data.userId, 200);
   let temp = String((req.data && req.data.tempPassword) || '');
   if (!userId) throw new HttpsError('invalid-argument', 'Missing user.');
   const userRef = db().collection('users').doc(userId);
-  if (!(await userRef.get()).exists) throw new HttpsError('not-found', 'No such user.');
+  const target = await userRef.get();
+  if (!target.exists) throw new HttpsError('not-found', 'No such user.');
+  // only an Owner (as their account stands now) may reset an Owner's password
+  const isOwner = u => !!u && (u.role === 'Owner' || String(u.email || '').toLowerCase() === OWNER_EMAIL);
+  if (isOwner(target.data())) {
+    const me = (await db().collection('users').doc(a.uid).get()).data();
+    if (!isOwner(me) || me.status !== 'Active') throw new HttpsError('permission-denied', 'Only an Owner can reset an Owner\u2019s password.');
+  }
   if (!temp) temp = randomTempPassword();
   if (temp.length < 3 || temp.length > 200) throw new HttpsError('invalid-argument', 'Temporary password must be at least 3 characters.');
   await db().collection('credentials').doc(userId).set({
