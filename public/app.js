@@ -6740,18 +6740,31 @@ async function updatePO(id, fields) {
   await db.collection('purchase_orders').doc(String(id)).update(fields).catch(err => alert('Could not save: ' + err.message));
 }
 
-// Merchant names to suggest on a new PO: just the name (invoice reading sometimes tacked "INV TOTAL £…" on the end),
-// one entry per merchant however it was typed, the ones used most first
-function merchantSuggestions(pos) {
-  const seen = {};
+// Merchants to suggest on a new PO. The saved names are messy (invoice reading, typos, people, items), so only real merchants are offered:
+// the known suppliers below, however they were spelt, plus any other name typed by hand on 3 or more orders that is not a person.
+const KNOWN_MERCHANTS = [
+  ['Travis Perkins', /^(travis|travs|t\.avis)\b/i], ['Jewson', /^(jewson|stark building)/i], ['Pochin', /^pochin/i], ['Howdens', /^howd/i],
+  ['City Plumbing', /^city\s*plumb/i], ['AKW', /^(akw|awk)\b/i], ['Johnson Tiles', /^johnson/i], ['Eurocell', /^eurocell/i],
+  ['Jones & Shuffs', /^jones\s*(&|and)\s*shuf/i], ['Select A Skip', /^select\s*a\s*skip/i], ['MKM', /^mkm\b/i], ['AIB Solutions', /^aib\b/i],
+  ['NRCH Facilities Management', /^nrch/i], ['PPG Architectural Coatings', /^ppg\b/i], ['HSS', /^hss\b/i], ['Avonside', /^avonside/i], ['MEC', /^mec\b/i],
+  ['Alugutters', /^alugutter/i], ['Dunham Bathroom', /^dunham/i], ['Jim Wise Reclamation', /^jim\s*wise/i]
+];
+const NOT_MERCHANTS = /^(unknown( merchant)?|invoice|materials?|electric(al)?|labour|misc|other|n\/?a|test)$/i;
+function merchantSuggestions(pos, users) {
+  const squash = t => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const people = new Set((users || []).map(u => squash(u.full_name)).filter(Boolean));
+  const known = {}, other = {};
   pos.forEach(po => {
-    const name = String(po.merchant || '').replace(/[\s.,;:|-]*\bINV(?:OICE)?\s*TOTAL\b.*$/i, '').replace(/\s*£.*$/, '').replace(/[\s.,;:|-]+$/, '').trim();
-    const key = name.toLowerCase().replace(/\b(limited|ltd|plc|llp)\b/g, '').replace(/[^a-z0-9]/g, '');
-    if (!key) return;
-    const e = seen[key] || (seen[key] = { n: 0, names: {} });
-    e.n++; e.names[name] = (e.names[name] || 0) + 1;
+    const raw = String(po.merchant || '').replace(/\s+/g, ' ').trim();
+    if (!raw) return;
+    const hit = KNOWN_MERCHANTS.find(([, rx]) => rx.test(raw));
+    if (hit) { known[hit[0]] = (known[hit[0]] || 0) + 1; return; }
+    if (String(po.po_number || '').startsWith('INV-')) return;   // made from an emailed invoice, not typed by anyone
+    if (NOT_MERCHANTS.test(raw) || people.has(squash(raw)) || /£|sort code|account|invoice|total/i.test(raw)) return;
+    const e = other[squash(raw)] || (other[squash(raw)] = { name: raw, n: 0 });
+    e.n++;
   });
-  return Object.values(seen).map(e => ({ n: e.n, name: Object.entries(e.names).sort((a, b) => b[1] - a[1])[0][0] }))
+  return Object.entries(known).map(([name, n]) => ({ name, n })).concat(Object.values(other).filter(e => e.n >= 3))
     .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)).map(e => e.name);
 }
 
@@ -6767,7 +6780,7 @@ function openPOModal(siteId) {
   document.getElementById('poValueInput').value = '';
   document.getElementById('btnSubmitPO').disabled = false;
   document.getElementById('btnSubmitPO').textContent = 'Get PO Number';
-  const merchants = merchantSuggestions(allPOs);
+  const merchants = merchantSuggestions(allPOs, allUsers);
   document.getElementById('poMerchantList').innerHTML = merchants.map(m => `<option value="${diaryEsc(m)}"></option>`).join('');
   openModal('modalPO');
 }
