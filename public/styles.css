@@ -1888,3 +1888,9 @@ body.finance-in-logic #navFinanceBtn, body.finance-in-logic #tabFinanceBtn { dis
 .branch-view-select.other-branch { border-color: #f59e0b; box-shadow: 0 0 0 1px #f59e0b; }
 .op-away { opacity: 0.75; font-weight: 500; }
 .branch-tag { font-size: 0.65rem; font-weight: 700; border: 1px solid #f59e0b; border-radius: 4px; padding: 0 4px; }
+
+/* Photo viewer arrows */
+.lb-stage{position:relative;display:flex;align-items:center;justify-content:center;margin-bottom:16px;min-height:120px}
+.lb-arrow{position:absolute;top:50%;transform:translateY(-50%);width:44px;height:44px;border-radius:50%;border:0;background:rgba(15,23,42,.72);color:#fff;font-size:28px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.lb-arrow:hover{background:rgba(15,23,42,.95)}
+.lb-arrow.prev{left:8px}.lb-arrow.next{right:8px}

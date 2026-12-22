@@ -3220,6 +3220,91 @@ async function handleDeleteSite(siteId) {
   renderActiveView();
 }
 
+// Where to show a photo from. Photos taken in Live carry their own address; ones sent across from GVD Logic only say where the file is
+// stored, so they are shown through /files/<id> (these used to appear as empty boxes).
+function photoSrc(p) {
+  return p.file_url || p.data_url || (p.storage_path ? `/files/${encodeURIComponent(p.id)}` : '');
+}
+
+// A job's photos, newest first: the grid and the arrows in the viewer use the same order
+const photosForSite = siteId => allPhotos.filter(p => String(p.site_id) === String(siteId))
+  .sort((a, b) => (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0) || String(a.id).localeCompare(String(b.id)));
+let lightboxPhotoId = null;
+function stepPhoto(by) {
+  const now = allPhotos.find(p => String(p.id) === lightboxPhotoId);
+  if (!now) return;
+  const list = photosForSite(now.site_id), i = list.findIndex(p => String(p.id) === lightboxPhotoId);
+  if (list.length > 1 && i >= 0) openPhotoLightbox(list[(i + by + list.length) % list.length]);
+}
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-photostep]'); if (b) stepPhoto(Number(b.dataset.photostep)); });
+document.addEventListener('keydown', e => {
+  const m = document.getElementById('modalPhotoLightbox');
+  if (!m || getComputedStyle(m).display === 'none') return;
+  if (e.key === 'ArrowLeft') { e.preventDefault(); stepPhoto(-1); }
+  if (e.key === 'ArrowRight') { e.preventDefault(); stepPhoto(1); }
+});
+let photoTouchX = null;   // swipe left or right on a phone
+document.addEventListener('touchstart', e => { photoTouchX = e.target && e.target.id === 'lightboxImg' && e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
+document.addEventListener('touchend', e => {
+  if (photoTouchX === null) return;
+  const dx = e.changedTouches[0].clientX - photoTouchX; photoTouchX = null;
+  if (Math.abs(dx) > 50) stepPhoto(dx < 0 ? 1 : -1);
+}, { passive: true });
+
+function openPhotoLightbox(photo) {
+  if (!photo) return;
+  lightboxPhotoId = String(photo.id);
+  const list = photosForSite(photo.site_id), at = list.findIndex(p => String(p.id) === lightboxPhotoId);
+  document.getElementById('lightboxTitle').textContent = list.length > 1 ? `📷 Photo ${at + 1} of ${list.length}` : '📷 Site Photo Preview';
+  document.querySelectorAll('[data-photostep]').forEach(b => { b.style.display = list.length > 1 ? '' : 'none'; });
+
+  const imgEl = document.getElementById('lightboxImg');
+  const metaEl = document.getElementById('lightboxMeta');
+  const dlBtn = document.getElementById('lightboxDownloadBtn');
+  const delBtn = document.getElementById('lightboxDeleteBtn');
+
+  imgEl.src = photoSrc(photo);
+  const filename = photo.original_name || photo.filename || `Site_Photo_${photo.id}.png`;
+  
+  dlBtn.onclick = (e) => {
+    e.preventDefault();
+    if (photo.storage_path) {
+      const link = document.createElement('a');
+      link.href = `/files/${encodeURIComponent(photo.id)}?dl=1`;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      setTimeout(() => link.remove(), 1000);
+    } else {
+      forceDownloadFile(filename, photo.data_url, 'image/png');
+    }
+  };
+
+  metaEl.innerHTML = `Uploaded by <strong>${photo.uploader_name || 'Operative'}</strong> on ${formatUKDate(photo.created_at)}`;
+
+  const canDelete = isManagementUser(currentUser) || String(photo.uploader_id) === String(currentUser.id);
+  if (canDelete) {
+    delBtn.style.display = 'inline-flex';
+    delBtn.onclick = async () => {
+      if (confirm('Delete this photo permanently?')) {
+        closeModal('modalPhotoLightbox');
+        if (photo.storage_path && typeof firebase.storage === 'function') {
+          await getStorageForBucket(photo.storage_bucket || STORAGE_BUCKETS[0]).ref(photo.storage_path).delete().catch(console.warn);
+        }
+        if (db) await db.collection('photos').doc(String(photo.id)).delete();
+        allPhotos = allPhotos.filter(p => String(p.id) !== String(photo.id));
+        deduplicatePhotos();
+        saveLocalStorageData();
+        if (activeSiteId) loadProjectPage(activeSiteId);
+      }
+    };
+  } else {
+    delBtn.style.display = 'none';
+  }
+
+  openModal('modalPhotoLightbox');
+}
+
 function renderProjectTabContent(site) {
   // Tab 1: Shifts
   const siteShifts = allShifts.filter(s => parseInt(s.site_id) === parseInt(site.id));
@@ -3249,7 +3334,7 @@ function renderProjectTabContent(site) {
 
   // Tab 2: Photos Gallery
   deduplicatePhotos();
-  const sitePhotos = allPhotos.filter(p => String(p.site_id) === String(site.id));
+  const sitePhotos = photosForSite(site.id);
   const gallery = document.getElementById('photoGalleryContainer');
   if (sitePhotos.length === 0) {
     gallery.innerHTML = `<p style="color: var(--text-muted); grid-column: 1 / -1;">No photos uploaded yet.</p>`;
@@ -3298,62 +3383,6 @@ function renderProjectTabContent(site) {
       }
     });
   }
-
-// Where to show a photo from. Photos taken in Live carry their own address; ones sent across from GVD Logic only say where the file is
-// stored, so they are shown through /files/<id> (these used to appear as empty boxes).
-function photoSrc(p) {
-  return p.file_url || p.data_url || (p.storage_path ? `/files/${encodeURIComponent(p.id)}` : '');
-}
-
-function openPhotoLightbox(photo) {
-  if (!photo) return;
-
-  const imgEl = document.getElementById('lightboxImg');
-  const metaEl = document.getElementById('lightboxMeta');
-  const dlBtn = document.getElementById('lightboxDownloadBtn');
-  const delBtn = document.getElementById('lightboxDeleteBtn');
-
-  imgEl.src = photoSrc(photo);
-  const filename = photo.original_name || photo.filename || `Site_Photo_${photo.id}.png`;
-  
-  dlBtn.onclick = (e) => {
-    e.preventDefault();
-    if (photo.storage_path) {
-      const link = document.createElement('a');
-      link.href = `/files/${encodeURIComponent(photo.id)}?dl=1`;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      setTimeout(() => link.remove(), 1000);
-    } else {
-      forceDownloadFile(filename, photo.data_url, 'image/png');
-    }
-  };
-
-  metaEl.innerHTML = `Uploaded by <strong>${photo.uploader_name || 'Operative'}</strong> on ${formatUKDate(photo.created_at)}`;
-
-  const canDelete = isManagementUser(currentUser) || String(photo.uploader_id) === String(currentUser.id);
-  if (canDelete) {
-    delBtn.style.display = 'inline-flex';
-    delBtn.onclick = async () => {
-      if (confirm('Delete this photo permanently?')) {
-        closeModal('modalPhotoLightbox');
-        if (photo.storage_path && typeof firebase.storage === 'function') {
-          await getStorageForBucket(photo.storage_bucket || STORAGE_BUCKETS[0]).ref(photo.storage_path).delete().catch(console.warn);
-        }
-        if (db) await db.collection('photos').doc(String(photo.id)).delete();
-        allPhotos = allPhotos.filter(p => String(p.id) !== String(photo.id));
-        deduplicatePhotos();
-        saveLocalStorageData();
-        if (activeSiteId) loadProjectPage(activeSiteId);
-      }
-    };
-  } else {
-    delBtn.style.display = 'none';
-  }
-
-  openModal('modalPhotoLightbox');
-}
 
   // Tab 3: PDF Files
   const sitePdfs = allPdfs.filter(pdf => String(pdf.site_id) === String(site.id) && pdf.file_type !== 'invoice');   // invoices live in the invoice and purchase-order screens, not in this list
