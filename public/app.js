@@ -2685,6 +2685,36 @@ async function assignUnassignedToMe() {
   renderSitesList();
 }
 
+// Sites list: search box and order (job number, or house number). The chosen order is remembered on this device.
+let siteSearchText = '', siteSortMode = 'ref';
+try { if (localStorage.getItem('gvd_site_sort') === 'house') siteSortMode = 'house'; } catch (e) {}
+const siteSquash = t => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+function siteMatches(site, q) {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean), hay = `${site.address || ''} ${formatSiteId(site.id)}`.toLowerCase();
+  return words.every(w => hay.includes(w)) || (!!siteSquash(q) && siteSquash(hay).includes(siteSquash(q)));   // a postcode typed without its space still finds it
+}
+function siteOrder(a, b) {
+  const az = String(a.address || '').localeCompare(String(b.address || ''), 'en', { numeric: true });
+  if (siteSortMode === 'house') {   // the first number in the address (not the postcode); addresses with no number follow, A to Z
+    const no = x => { const m = String(x.address || '').replace(/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/gi, '').match(/\d+/); return m ? Number(m[0]) : Infinity; };
+    return (no(a) - no(b)) || az;
+  }
+  const ra = String(a.logic_ref || ''), rb = String(b.logic_ref || '');   // jobs with a GVD number first, in number order
+  return (ra ? 0 : 1) - (rb ? 0 : 1) || ra.localeCompare(rb, 'en', { numeric: true }) || az;
+}
+document.addEventListener('input', e => { if (e.target && e.target.id === 'siteSearch') { siteSearchText = e.target.value.trim(); renderSitesList(); } });
+document.addEventListener('change', e => {
+  if (!e.target || e.target.id !== 'siteSort') return;
+  siteSortMode = e.target.value === 'house' ? 'house' : 'ref';
+  try { localStorage.setItem('gvd_site_sort', siteSortMode); } catch (x) {}
+  renderSitesList();
+});
+document.addEventListener('click', e => {
+  if (!e.target || e.target.id !== 'siteSearchClear') return;
+  const box = document.getElementById('siteSearch');
+  siteSearchText = ''; box.value = ''; renderSitesList(); box.focus();
+});
+
 function renderSitesList() {
   updateAssignUnassignedBtn();
   const container = document.getElementById('sitesListContainer');
@@ -2726,6 +2756,18 @@ function renderSitesList() {
   if (!isManagementUser(currentUser)) {
     const assignedSiteIds = allShifts.filter(s => String(s.operative_id) === String(currentUser.id)).map(s => parseInt(s.site_id));
     sitesToDisplay = sitesToDisplay.filter(st => assignedSiteIds.includes(parseInt(st.id)));
+  }
+
+  const sortSel = document.getElementById('siteSort'), clearBtn = document.getElementById('siteSearchClear');
+  if (sortSel) sortSel.value = siteSortMode;
+  if (clearBtn) clearBtn.style.display = siteSearchText ? '' : 'none';
+  const beforeSearch = sitesToDisplay.length;
+  if (siteSearchText) sitesToDisplay = sitesToDisplay.filter(st => siteMatches(st, siteSearchText));
+  sitesToDisplay = [...sitesToDisplay].sort(siteOrder);
+
+  if (sitesToDisplay.length === 0 && siteSearchText && beforeSearch) {
+    container.innerHTML = `<div style="grid-column: 1 / -1; text-align: center; padding: 40px;" class="site-card"><h3>Nothing matches “${diaryEsc(siteSearchText)}”</h3><p style="color: var(--text-muted);">Check the spelling, or try Archived Sites.</p></div>`;
+    return;
   }
 
   if (sitesToDisplay.length === 0) {
